@@ -1,0 +1,246 @@
+export type PetKind = 'dog' | 'cat';
+
+export type RaceStatus = 'ready' | 'countdown' | 'running' | 'paused' | 'finished';
+
+export type FlagColor = 'coral' | 'blue';
+
+export interface ZoneInfo {
+  at: number;
+  name: string;
+}
+
+export interface RavineSplit {
+  id: 'ravine';
+  name: string;
+  from: number;
+  to: number;
+  spread: number;
+  entry: number;
+  bend: number;
+  gap: number;
+  shortcut: -1;
+}
+
+export interface WorksiteSplit {
+  id: 'worksite';
+  name: string;
+  from: number;
+  to: number;
+  spread: number;
+  entry: number;
+  bend: number;
+  gap: number;
+  shortcut: 1;
+  ramp: number;
+  ditchFrom: number;
+  ditchTo: number;
+}
+
+export type SplitZone = RavineSplit | WorksiteSplit;
+
+export interface PegObstacle {
+  type: 'peg';
+  lane: number;
+  x: number;
+  y: number;
+  radius: number;
+  color: FlagColor;
+  reach: number;
+}
+
+export interface RockObstacle {
+  type: 'rock';
+  lane: number;
+  x: number;
+  y: number;
+  radius: number;
+  reach: number;
+}
+
+export interface BarrierObstacle {
+  type: 'barrier';
+  lane: number;
+  x: number;
+  y: number;
+  length: number;
+  angle: number;
+  radius: number;
+  reach: number;
+}
+
+export interface SnowballObstacle {
+  type: 'snowball';
+  x: number;
+  y: number;
+  radius: number;
+  reach: number;
+  travel: number;
+  offset: number;
+}
+
+export interface RollingLogObstacle {
+  type: 'log';
+  x: number;
+  y: number;
+  length: number;
+  radius: number;
+  reach: number;
+  period: number;
+  offset: number;
+  travel: number;
+}
+
+export interface CrossingObstacle {
+  type: 'crossing';
+  x: number;
+  left: number;
+  right: number;
+  y: number;
+  period: number;
+  radius: number;
+  reach: number;
+  island: number;
+}
+
+export interface TramCrossingObstacle {
+  type: 'tramCrossing';
+  x: number;
+  left: number;
+  right: number;
+  y: number;
+  railY: number;
+  period: number;
+  radius: number;
+  reach: number;
+  tramLength: number;
+  tramRadius: number;
+}
+
+export interface BridgeGateObstacle {
+  type: 'bridgeGate';
+  x: number;
+  y: number;
+  post: number;
+  closedTip: number;
+  radius: number;
+  reach: number;
+  period: number;
+}
+
+export interface RoadTruckObstacle {
+  type: 'truck';
+  x: number;
+  y: number;
+  angle: number;
+  length: number;
+  radius: number;
+  reach: number;
+}
+
+export interface RoundaboutObstacle {
+  type: 'roundabout';
+  x: number;
+  y: number;
+  outerRadius: number;
+  islandRadius: number;
+  length: number;
+  radius: number;
+  reach: number;
+  angle: number;
+  spin: number;
+}
+
+export type Obstacle =
+  | PegObstacle
+  | RockObstacle
+  | BarrierObstacle
+  | SnowballObstacle
+  | RollingLogObstacle
+  | CrossingObstacle
+  | TramCrossingObstacle
+  | BridgeGateObstacle
+  | RoadTruckObstacle
+  | RoundaboutObstacle;
+
+export interface Racer {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: string;
+  pet: PetKind;
+  time: number | null;
+  impact: number;
+  highY: number;
+  advancedAt: number;
+  split: SplitZone | null;
+  side: -1 | 0 | 1;
+  lift: number;
+  liftSpeed: number;
+  jumped: boolean;
+}
+
+export interface RaceState {
+  state: RaceStatus;
+  racers: Racer[];
+  arrivals: Racer[];
+  time: number;
+  phase: number;
+  leader: Racer | null;
+  countdownLeft: number;
+  accumulator: number;
+  farthest: number;
+}
+
+export interface CanvasSize {
+  width: number;
+  height: number;
+  ratio: number;
+}
+
+export interface ViewState extends CanvasSize {
+  scale: number;
+  baseScale: number;
+  left: number;
+  camera: number;
+}
+
+export interface RankingEntry {
+  id: number;
+  name: string;
+  pet: PetKind;
+  color: string;
+  position: number | null;
+  isLeading: boolean;
+  isMovingUp: boolean;
+  metaText: string;
+}
+
+export interface ChampionSummary {
+  name: string;
+  pet: PetKind;
+  time: number;
+  totalRacers: number;
+}
+
+export interface RaceHudSnapshot {
+  status: RaceStatus;
+  zoneIndex: number;
+  zoneName: string;
+  progress: number;
+  clockSeconds: number;
+  cameraLabel: string;
+  eventMessage: string;
+  countdownDigit: string | null;
+  rankings: RankingEntry[];
+  finishedCount: number;
+  totalCount: number;
+  champion: ChampionSummary | null;
+  showPodium: boolean;
+  soundOn: boolean;
+}
+
+export type ImpactCallback = (racer: Racer, obstacle: Obstacle, strength: number) => void;
