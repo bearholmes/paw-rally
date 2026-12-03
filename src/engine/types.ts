@@ -1,5 +1,9 @@
 export type PetKind = 'dog' | 'cat';
 
+export type RoamerKind = 'gorani' | 'kickrani';
+
+export type HazardSpriteKind = RoamerKind | 'duckMom' | 'duckling';
+
 export type PetBreed =
   | 'corgi'
   | 'tuxedoCat'
@@ -165,6 +169,34 @@ export interface RoundaboutObstacle {
   spin: number;
 }
 
+export interface DuckCrosswalkObstacle {
+  type: 'duckCrosswalk';
+  x: number;
+  left: number;
+  right: number;
+  y: number;
+  reach: number;
+  triggerY: number;
+  ducklingCount: number;
+}
+
+export interface RoamingHazard {
+  type: RoamerKind;
+  id: number;
+  homeY: number;
+  roamY: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  targetVx: number;
+  targetVy: number;
+  heading: number;
+  radius: number;
+  decisionTimer: number;
+  stridePhase: number;
+}
+
 export type Obstacle =
   | PegObstacle
   | RockObstacle
@@ -175,7 +207,10 @@ export type Obstacle =
   | TramCrossingObstacle
   | BridgeGateObstacle
   | RoadTruckObstacle
-  | RoundaboutObstacle;
+  | RoundaboutObstacle
+  | DuckCrosswalkObstacle;
+
+export type ImpactSource = Obstacle | RoamingHazard;
 
 export interface Racer {
   id: number;
@@ -211,6 +246,8 @@ export interface RaceState {
   accumulator: number;
   farthest: number;
   tramTriggerTime: number | null;
+  duckTriggerTime: number | null;
+  roamers: RoamingHazard[];
 }
 
 export interface CanvasSize {
@@ -263,4 +300,4 @@ export interface RaceHudSnapshot {
   soundOn: boolean;
 }
 
-export type ImpactCallback = (racer: Racer, obstacle: Obstacle, strength: number) => void;
+export type ImpactCallback = (racer: Racer, source: ImpactSource, strength: number) => void;

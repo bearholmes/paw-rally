@@ -9,6 +9,7 @@ import {
   WIDTH,
   clamp,
   makeRacers,
+  makeRoamers,
   stepRace,
   trackCenter,
   zoneAt,
@@ -17,7 +18,7 @@ import { drawMinimap, drawTrack } from './renderer';
 import { ensureStrollerAssetsLoaded, subscribeStrollerAssets } from './strollerSprites';
 import type {
   CanvasSize,
-  Obstacle,
+  ImpactSource,
   RaceHudSnapshot,
   RaceState,
   Racer,
@@ -29,7 +30,7 @@ const START_CAMERA = -48;
 const BASE_VIEW_WIDTH = 720;
 const UI_UPDATE_INTERVAL_MS = 90;
 
-const CHALLENGE_NAMES: Partial<Record<Obstacle['type'], string>> = {
+const CHALLENGE_NAMES: Partial<Record<ImpactSource['type'], string>> = {
   snowball: '굴러오는 눈덩이',
   log: '움직이는 통나무',
   bridgeGate: '다리 차단기',
@@ -37,6 +38,9 @@ const CHALLENGE_NAMES: Partial<Record<Obstacle['type'], string>> = {
   tramCrossing: '달려오는 기차',
   truck: '공사 차량',
   roundabout: '회전 막대',
+  duckCrosswalk: '횡단보도 오리떼',
+  gorani: '야생 고라니',
+  kickrani: '무법 킥라니',
 };
 
 interface RankTracker {
@@ -68,6 +72,8 @@ export class PawRallyEngine {
     accumulator: 0,
     farthest: START,
     tramTriggerTime: null,
+    duckTriggerTime: null,
+    roamers: [],
   };
 
   private readonly view: ViewState = {
@@ -241,6 +247,8 @@ export class PawRallyEngine {
     this.race.accumulator = 0;
     this.race.farthest = START;
     this.race.tramTriggerTime = null;
+    this.race.duckTriggerTime = null;
+    this.race.roamers = makeRoamers(Math.random);
     this.rankTrackers = new Map(
       this.race.racers.map(racer => [racer.id, { position: null, upUntil: 0 }]),
     );
@@ -390,7 +398,7 @@ export class PawRallyEngine {
     );
   }
 
-  private handleImpact = (racer: Racer, obstacle: Obstacle, strength: number): void => {
+  private handleImpact = (racer: Racer, obstacle: ImpactSource, strength: number): void => {
     const visible =
       racer.x >= this.view.left &&
       racer.x <= this.view.left + this.view.width / this.view.scale &&
@@ -402,6 +410,16 @@ export class PawRallyEngine {
       if (obstacle.type === 'tramCrossing') {
         this.sound.tone(195, 0.14, 0.045);
         this.sound.tone(330, 0.11, 0.032, 0.04);
+      } else if (obstacle.type === 'gorani') {
+        this.sound.tone(380, 0.08, 0.036);
+        this.sound.tone(260, 0.1, 0.03, 0.04);
+      } else if (obstacle.type === 'kickrani') {
+        this.sound.tone(660, 0.06, 0.032);
+        this.sound.tone(520, 0.08, 0.03, 0.04);
+      } else if (obstacle.type === 'duckCrosswalk') {
+        // 오리 꽥꽥 리듬의 경쾌한 더블 톤
+        this.sound.tone(540, 0.07, 0.034);
+        this.sound.tone(485, 0.09, 0.032, 0.055);
       } else {
         this.sound.tone(
           obstacle.type === 'rock' ? 160 : 290,
@@ -412,18 +430,23 @@ export class PawRallyEngine {
     }
 
     const challengeName = CHALLENGE_NAMES[obstacle.type];
-    const isTrainHit = obstacle.type === 'tramCrossing' && strength > 90;
+    const isDynamicHit =
+      (obstacle.type === 'tramCrossing' ||
+        obstacle.type === 'duckCrosswalk' ||
+        obstacle.type === 'gorani' ||
+        obstacle.type === 'kickrani') &&
+      strength > 85;
     if (
       visible &&
       challengeName &&
       !this.race.arrivals.length &&
-      strength > 90 &&
-      (isTrainHit || racer.vy < 90) &&
-      this.race.time - this.lastChallengeNotice > (isTrainHit ? 0.65 : 1.1)
+      strength > 85 &&
+      (isDynamicHit || racer.vy < 90) &&
+      this.race.time - this.lastChallengeNotice > (isDynamicHit ? 0.65 : 1.1)
     ) {
       this.lastChallengeNotice = this.race.time;
-      this.eventMessage = isTrainHit
-        ? `${racer.name} · ${challengeName}에 충돌!`
+      this.eventMessage = isDynamicHit
+        ? `${racer.name} · ${challengeName}와 충돌!`
         : `${racer.name} · ${challengeName}에 제동`;
     }
   };

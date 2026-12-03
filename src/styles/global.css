@@ -470,7 +470,7 @@ textarea[aria-invalid='true'] {
 /* 3-zone course progress bar */
 .stage-progress {
   display: grid;
-  grid-template-columns: 30fr 32fr 38fr;
+  grid-template-columns: 22fr 33fr 45fr;
   gap: 3px;
   padding: 0 13px 6px;
   background: var(--surface-panel);

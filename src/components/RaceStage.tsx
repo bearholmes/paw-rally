@@ -14,9 +14,9 @@ const STATUS_LABELS: Record<RaceStatus, string> = {
 };
 
 const ZONE_SEGMENTS = [
-  { label: '설산', start: 0, end: 30 },
-  { label: '숲길', start: 30, end: 62 },
-  { label: '도심', start: 62, end: 100 },
+  { label: '설산', start: 0, end: 22 },
+  { label: '숲길', start: 22, end: 55 },
+  { label: '도심', start: 55, end: 100 },
 ] as const;
 
 interface RaceStageProps {

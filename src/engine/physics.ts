@@ -3,13 +3,17 @@ import type {
   BarrierObstacle,
   BridgeGateObstacle,
   CrossingObstacle,
+  DuckCrosswalkObstacle,
   FlagColor,
+  HazardSpriteKind,
   ImpactCallback,
   Obstacle,
   PegObstacle,
   RaceState,
   Racer,
   RoadTruckObstacle,
+  RoamerKind,
+  RoamingHazard,
   RockObstacle,
   RollingLogObstacle,
   RoundaboutObstacle,
@@ -21,22 +25,22 @@ import type {
 
 export const WIDTH = 1100;
 export const START = 252;
-export const FUNNEL_START = 5190;
+export const FUNNEL_START = 7220;
 export const FINISH = FUNNEL_START + 254;
 export const STEP = 1 / 120;
 
 export const ZONES: readonly ZoneInfo[] = [
   { at: 0, name: '설산 슬로프' },
-  { at: 1660, name: '침엽수 숲길' },
-  { at: 3280, name: '도심 언덕길' },
+  { at: 1820, name: '침엽수 숲길' },
+  { at: 4240, name: '도심 언덕길' },
 ];
 
 export const SPLITS: readonly SplitZone[] = [
   {
     id: 'ravine',
     name: '계곡 갈림길',
-    from: 2369,
-    to: 2870,
+    from: 2820,
+    to: 3320,
     spread: 67,
     entry: 0.52,
     bend: -0.15,
@@ -46,26 +50,26 @@ export const SPLITS: readonly SplitZone[] = [
   {
     id: 'worksite',
     name: '공사장 갈림길',
-    from: 4120,
-    to: 4730,
+    from: 5720,
+    to: 6330,
     spread: 65,
     entry: 0.44,
     bend: 0.12,
     gap: 60,
     shortcut: 1,
-    ramp: 4420,
-    ditchFrom: 4478,
-    ditchTo: 4540,
+    ramp: 6020,
+    ditchFrom: 6078,
+    ditchTo: 6140,
   },
 ];
 
 export const ICE_RUN = { from: 625, to: 1400 } as const;
-export const FOREST_FORD = { from: 2960, to: 3206, skew: 44 } as const;
+export const FOREST_FORD = { from: 3420, to: 3666, skew: 44 } as const;
 
 export const ROUNDABOUT: RoundaboutObstacle = {
   type: 'roundabout',
   x: WIDTH / 2,
-  y: 4965,
+  y: 6655,
   outerRadius: 190,
   islandRadius: 55,
   length: 142,
@@ -97,16 +101,22 @@ const trail: readonly [number, number, number][] = [
   [345, 480, 220],
   [790, 763, 174],
   [1280, 361, 171],
-  [1750, 708, 161],
-  [2260, 312, 158],
-  [2745, 723, 169],
-  [3190, 397, 163],
-  [3580, 751, 178],
-  [3995, 358, 166],
-  [4445, 715, 175],
-  [4756, WIDTH / 2, 204],
-  [4802, WIDTH / 2, 127],
-  [5135, WIDTH / 2, 127],
+  [1720, 718, 178],
+  [2160, 336, 176],
+  [2620, 735, 186],
+  [3080, 342, 168],
+  [3560, 712, 166],
+  [3990, 368, 180],
+  [4480, 748, 178],
+  [4940, 352, 188],
+  [5380, 742, 184],
+  [5820, 365, 172],
+  [6180, 715, 175],
+  [6445, WIDTH / 2, 204],
+  [6495, WIDTH / 2, 127],
+  [6825, WIDTH / 2, 127],
+  [6910, WIDTH / 2, 166],
+  [7150, WIDTH / 2, 166],
   [FUNNEL_START, WIDTH / 2, 153],
 ];
 
@@ -280,7 +290,7 @@ function crossing(y: number, period: number): CrossingObstacle {
 }
 
 export const TRAM_CROSSING: TramCrossingObstacle = (() => {
-  const y = 3550;
+  const y = 4500;
   const railY = y + 52;
   const [left, right] = trackEdges(railY);
   return {
@@ -394,42 +404,108 @@ const smallObstacles: Obstacle[] = [
   peg(0.65, 1140, 'blue'),
   rock(0.64, 1263, 33),
   barrier(0.35, 1385, 43, -0.44),
-  peg(0.72, 1468, 'blue'),
-  rock(0.5, 1552, 27),
-  peg(0.21, 1718, 'blue', 13),
-  barrier(0.65, 1777, 47, 0.53),
-  peg(0.7, 2183, 'coral', 14),
-  rock(0.77, 2500, 22),
-  peg(0.77, 2705, 'blue', 11),
-  rock(0.68, 3016, 29),
-  rock(0.27, 3093, 25),
-  rock(0.57, 3150, 20),
-  rock(0.36, 3235, 31),
-  peg(0.29, 3405, 'coral'),
-  peg(0.71, 3470, 'coral'),
-  barrier(0.32, 3710, 44, -0.5),
-  peg(0.72, 3810, 'coral'),
+  peg(0.74, 1495, 'blue'),
+  rock(0.26, 1735, 26),
+  peg(0.21, 1875, 'blue', 13),
+  barrier(0.68, 2065, 45, 0.5),
+  peg(0.24, 2320, 'coral', 13),
+  rock(0.76, 2535, 25),
+  peg(0.26, 2735, 'blue', 12),
+  rock(0.77, 2955, 22),
+  peg(0.77, 3155, 'blue', 11),
+  rock(0.68, 3475, 29),
+  rock(0.27, 3555, 25),
+  rock(0.57, 3615, 20),
+  rock(0.24, 3725, 27),
+  peg(0.75, 3890, 'coral', 12),
+  peg(0.29, 4345, 'coral'),
+  peg(0.71, 4410, 'coral'),
+  barrier(0.27, 4665, 42, -0.46),
+  rock(0.76, 4855, 25),
+  peg(0.24, 5020, 'coral'),
+  rock(0.25, 5190, 26),
+  barrier(0.71, 5355, 42, 0.44),
+  peg(0.72, 5455, 'coral'),
 ].map(keepPassable);
 
 const worksiteCobbleObstacles: Obstacle[] = [
-  barrier(0.3, 4235, 32, 0.42),
-  peg(0.74, 4285, 'coral', 10),
-  rock(0.66, 4355, 22),
-  peg(0.25, 4400, 'coral', 10),
-  barrier(0.32, 4460, 34, -0.45),
-  peg(0.28, 4645, 'coral', 10),
+  barrier(0.3, 5835, 32, 0.42),
+  peg(0.74, 5885, 'coral', 10),
+  rock(0.66, 5955, 22),
+  peg(0.25, 6000, 'coral', 10),
+  barrier(0.32, 6060, 34, -0.45),
+  peg(0.28, 6245, 'coral', 10),
 ].map(worksiteSideObstacle);
+
+export const DUCK_CROSSWALK: DuckCrosswalkObstacle = (() => {
+  const y = 7040;
+  const [left, right] = trackEdges(y);
+  return {
+    type: 'duckCrosswalk',
+    x: (left + right) / 2,
+    left,
+    right,
+    y,
+    reach: 44,
+    triggerY: 6480,
+    ducklingCount: 6,
+  };
+})();
 
 export const CHALLENGES: readonly Obstacle[] = [
   snowball(812, 37, 0.8),
   snowball(1060, 31, 3.25),
-  rollingLog(1928, 75, 2.7, 0.7),
-  bridgeGate(2535),
+  rollingLog(1955, 75, 2.7, 0.7),
+  bridgeGate(2985),
+  rollingLog(4115, 72, 2.55, 2.1),
   TRAM_CROSSING,
-  crossing(3995, 2.96),
-  roadTruck(4565),
+  crossing(5560, 2.96),
+  roadTruck(6165),
   ROUNDABOUT,
+  DUCK_CROSSWALK,
 ];
+
+const ROAMER_SPAWNS: readonly { kind: RoamerKind; homeY: number; roamY: number }[] = [
+  // 산 구간 (설산 하단 ~ 침엽수 산길): 야생 고라니 4마리
+  { kind: 'gorani', homeY: 1620, roamY: 115 },
+  { kind: 'gorani', homeY: 2285, roamY: 145 },
+  { kind: 'gorani', homeY: 2600, roamY: 145 },
+  { kind: 'gorani', homeY: 3885, roamY: 135 },
+  // 도심 구간 (번화가 애비뉴 ~ 교차로 광장): 무법 킥라니 4대
+  { kind: 'kickrani', homeY: 4815, roamY: 135 },
+  { kind: 'kickrani', homeY: 5105, roamY: 140 },
+  { kind: 'kickrani', homeY: 5385, roamY: 120 },
+  { kind: 'kickrani', homeY: 6405, roamY: 58 },
+];
+
+export function makeRoamers(random: () => number = Math.random): RoamingHazard[] {
+  return ROAMER_SPAWNS.map((spawn, id) => {
+    const [left, right] = trackEdges(spawn.homeY);
+    const margin = 36;
+    const x = left + margin + random() * Math.max(24, right - left - margin * 2);
+    const y = spawn.homeY + (random() - 0.5) * spawn.roamY * 0.85;
+    const angle = random() * Math.PI * 2;
+    const speed = spawn.kind === 'gorani' ? 135 + random() * 65 : 155 + random() * 75;
+    const vx = Math.cos(angle) * speed;
+    const vy = Math.sin(angle) * speed * 0.65;
+    return {
+      type: spawn.kind,
+      id,
+      homeY: spawn.homeY,
+      roamY: spawn.roamY,
+      x,
+      y,
+      vx,
+      vy,
+      targetVx: vx,
+      targetVy: vy,
+      heading: Math.atan2(-vx, vy),
+      radius: 18.5,
+      decisionTimer: 0.25 + random() * 0.65,
+      stridePhase: random() * Math.PI * 2,
+    };
+  });
+}
 
 export const COURSE: readonly Obstacle[] = [
   ...smallObstacles,
@@ -552,6 +628,121 @@ export function tramCrossingState(
   };
 }
 
+export interface DuckParadeMember {
+  id: number;
+  kind: Extract<HazardSpriteKind, 'duckMom' | 'duckling'>;
+  x: number;
+  y: number;
+  vx: number;
+  heading: number;
+  radius: number;
+  bobLift: number;
+}
+
+export interface DuckCrosswalkStatus {
+  marching: boolean;
+  ducks: DuckParadeMember[];
+}
+
+export function duckCrosswalkState(
+  crosswalk: DuckCrosswalkObstacle,
+  time: number,
+  phase: number,
+  duckTriggerTime: number | null = null,
+  farthestY = START,
+): DuckCrosswalkStatus {
+  const { left, right, y, ducklingCount } = crosswalk;
+  const speed = 118;
+  const startLeft = left + 10;
+  const endRight = right + 124;
+  const startRight = right - 10;
+  const endLeft = left - 124;
+  const oneWayDist = endRight - startLeft;
+  const walkDuration = oneWayDist / speed;
+  const pauseDuration = 0.4;
+  const halfCycle = walkDuration + pauseDuration;
+  const fullCycle = halfCycle * 2;
+  const _ = phase;
+  void _;
+
+  let momX = startLeft;
+  let dir = 1;
+  let moving = false;
+  let heading = -Math.PI / 2;
+
+  if (duckTriggerTime === null) {
+    // 선두가 회전교차로에 진입하기 전에는 어미 오리와 아기 오리들이 왼쪽 연석 위에서 출발 대기
+    const alert = time > 0 && farthestY >= crosswalk.triggerY - 140;
+    moving = alert;
+    momX = startLeft;
+    dir = 1;
+    heading = -Math.PI / 2;
+  } else {
+    const elapsed = Math.max(0, time - duckTriggerTime) % fullCycle;
+    if (elapsed < walkDuration) {
+      // 1구간: 왼쪽 연석 -> 오른쪽 연석으로 일렬 행진!
+      dir = 1;
+      moving = true;
+      momX = startLeft + speed * elapsed;
+      heading = -Math.PI / 2;
+    } else if (elapsed < halfCycle) {
+      // 오른쪽 연석 위에서 뒤돌아 정렬
+      const turnT = (elapsed - walkDuration) / pauseDuration;
+      dir = 1;
+      moving = false;
+      momX = startRight + (endRight - startRight) * (1 - turnT);
+      heading = -Math.PI / 2 + Math.PI * turnT;
+    } else if (elapsed < halfCycle + walkDuration) {
+      // 2구간: 오른쪽 연석 -> 왼쪽 연석으로 일렬 복귀 행진!
+      const walkBack = elapsed - halfCycle;
+      dir = -1;
+      moving = true;
+      momX = startRight - speed * walkBack;
+      heading = Math.PI / 2;
+    } else {
+      // 왼쪽 연석 위에서 다시 오른쪽을 향해 정렬
+      const turnT = (elapsed - halfCycle - walkDuration) / pauseDuration;
+      dir = -1;
+      moving = false;
+      momX = startLeft + (endLeft - startLeft) * (1 - turnT);
+      heading = Math.PI / 2 - Math.PI * turnT;
+    }
+  }
+
+  const walkPhase = time * 10.5;
+  const ducks: DuckParadeMember[] = [];
+  const total = 1 + ducklingCount;
+
+  for (let i = 0; i < total; i++) {
+    const isMom = i === 0;
+    const behind = isMom ? 0 : 24 + (i - 1) * 18.5;
+    const dx = momX - dir * behind;
+    const waveY = moving
+      ? Math.sin(walkPhase - i * 0.75) * (isMom ? 2.0 : 3.1)
+      : Math.sin(time * 3.5 + i) * 0.8;
+    const bobLift = moving
+      ? Math.abs(Math.sin(walkPhase * (isMom ? 1.8 : 2.3) - i * 0.85)) * (isMom ? 2.2 : 2.7)
+      : 0;
+    const wiggleHeading = moving ? Math.sin(walkPhase * 1.4 - i * 0.7) * 0.12 : 0;
+
+    ducks.push({
+      id: 200 + i,
+      kind: isMom ? 'duckMom' : 'duckling',
+      x: dx,
+      y: y + waveY,
+      vx: moving ? dir * speed : 0,
+      heading: (isMom ? heading : dir > 0 ? -Math.PI / 2 : Math.PI / 2) + wiggleHeading,
+      radius: isMom ? 15.5 : 11.5,
+      bobLift,
+    });
+  }
+
+  return {
+    marching: moving,
+    ducks,
+  };
+}
+
 export function bridgeArm(
   gate: BridgeGateObstacle,
   time: number,
@@ -656,6 +847,7 @@ function collideObstacle(
   time: number,
   phase: number,
   tramTriggerTime: number | null,
+  duckTriggerTime: number | null,
   farthestY: number,
 ): number {
   if (obstacle.type === 'peg') {
@@ -696,6 +888,31 @@ function collideObstacle(
       return Math.max(impact, 160);
     }
     return 0;
+  }
+  if (obstacle.type === 'duckCrosswalk') {
+    const { ducks } = duckCrosswalkState(obstacle, time, phase, duckTriggerTime, farthestY);
+    let maxImpact = 0;
+    for (const duck of ducks) {
+      // 도로 연석 안쪽(횡단보도 위)을 건너는 오리들과 충돌 판정
+      if (duck.x < obstacle.left - 8 || duck.x > obstacle.right + 8) continue;
+      const hit = collide(
+        racer,
+        duck.x,
+        duck.y,
+        duck.radius,
+        duck.vx,
+        0,
+        duck.kind === 'duckMom' ? 0.56 : 0.46,
+      );
+      if (hit > 0) {
+        racer.vx = clamp(racer.vx + (duck.vx - racer.vx) * 0.26, -520, 520);
+        if (racer.y <= duck.y) {
+          racer.vy = Math.min(racer.vy, 95);
+        }
+        maxImpact = Math.max(maxImpact, hit, 105);
+      }
+    }
+    return maxImpact;
   }
   if (obstacle.type === 'bridgeGate') {
     const { open, tip } = bridgeArm(obstacle, time, phase);
@@ -867,11 +1084,119 @@ function obstacleHorizontalRange(item: Obstacle): number {
   return length + travel + 28;
 }
 
+function stepRoamers(
+  roamers: RoamingHazard[],
+  activeRacers: Racer[],
+  random: () => number = Math.random,
+): void {
+  for (const roamer of roamers) {
+    roamer.decisionTimer -= STEP;
+    if (roamer.decisionTimer <= 0) {
+      const isGorani = roamer.type === 'gorani';
+      roamer.decisionTimer = isGorani ? 0.52 + random() * 0.75 : 0.45 + random() * 0.68;
+
+      // 근처에 내려오는 레이서가 있으면 앞길로 끼어들어 방해할 확률 부여
+      const nearbyTarget = activeRacers.find(
+        r => r.y > roamer.y - 180 && r.y < roamer.y + 65 && Math.abs(r.x - roamer.x) < 250,
+      );
+
+      if (isGorani && random() < 0.18 && !nearbyTarget) {
+        // 고라니 특유의 잠깐 멈칫 두리번거림
+        roamer.targetVx *= 0.2;
+        roamer.targetVy *= 0.2;
+      } else if (nearbyTarget && random() < (isGorani ? 0.55 : 0.5)) {
+        // 접근 중인 개모차 진로 앞쪽으로 가로막기 이동
+        const aimX = nearbyTarget.x + nearbyTarget.vx * 0.16 + (random() - 0.5) * 52;
+        const aimY = clamp(
+          nearbyTarget.y + 36 + (random() - 0.5) * 56,
+          roamer.homeY - roamer.roamY,
+          roamer.homeY + roamer.roamY,
+        );
+        const dx = aimX - roamer.x;
+        const dy = aimY - roamer.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const burstSpeed = isGorani ? 185 + random() * 65 : 205 + random() * 70;
+        roamer.targetVx = (dx / len) * burstSpeed;
+        roamer.targetVy = (dy / len) * burstSpeed;
+      } else {
+        // 무작위 사선·횡단 배회
+        const dirSign = roamer.vx >= 0 ? (random() < 0.72 ? -1 : 1) : random() < 0.72 ? 1 : -1;
+        const speed = isGorani ? 135 + random() * 70 : 155 + random() * 80;
+        const vertAngle = (random() - 0.5) * 1.4;
+        roamer.targetVx = dirSign * Math.cos(vertAngle) * speed;
+        roamer.targetVy = Math.sin(vertAngle) * speed;
+      }
+    }
+
+    // 배회 구역 상·하단 소프트 복원력
+    const minY = roamer.homeY - roamer.roamY;
+    const maxY = roamer.homeY + roamer.roamY;
+    if (roamer.y < minY) {
+      roamer.targetVy = Math.abs(roamer.targetVy) + 55;
+    } else if (roamer.y > maxY) {
+      roamer.targetVy = -Math.abs(roamer.targetVy) - 55;
+    }
+
+    const accel = roamer.type === 'gorani' ? 0.09 : 0.11;
+    roamer.vx += (roamer.targetVx - roamer.vx) * accel;
+    roamer.vy += (roamer.targetVy - roamer.vy) * accel;
+
+    roamer.x += roamer.vx * STEP;
+    roamer.y = clamp(roamer.y + roamer.vy * STEP, minY - 24, maxY + 24);
+
+    // 트랙 좌우 경계 반사
+    const [leftEdge, rightEdge] = trackEdges(roamer.y);
+    const pad = roamer.radius + 9;
+    if (roamer.x < leftEdge + pad) {
+      roamer.x = leftEdge + pad;
+      roamer.vx = Math.abs(roamer.vx) * 0.85 + 55;
+      roamer.targetVx = Math.abs(roamer.targetVx) + 55;
+    } else if (roamer.x > rightEdge - pad) {
+      roamer.x = rightEdge - pad;
+      roamer.vx = -Math.abs(roamer.vx) * 0.85 - 55;
+      roamer.targetVx = -Math.abs(roamer.targetVx) - 55;
+    }
+
+    const moveSpeed = Math.hypot(roamer.vx, roamer.vy);
+    roamer.stridePhase += (3.0 + moveSpeed * 0.036) * STEP;
+    if (moveSpeed > 14) {
+      const desired = Math.atan2(-roamer.vx, roamer.vy);
+      const diff = Math.atan2(
+        Math.sin(desired - roamer.heading),
+        Math.cos(desired - roamer.heading),
+      );
+      roamer.heading += diff * 0.17;
+    }
+  }
+
+  // 고라니·킥라니 상호 겹침 방지
+  for (let i = 0; i < roamers.length; i++) {
+    for (let j = i + 1; j < roamers.length; j++) {
+      const a = roamers[i];
+      const b = roamers[j];
+      if (Math.abs(a.y - b.y) > 46) continue;
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      const minDist = a.radius + b.radius + 5;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= minDist * minDist) continue;
+      const d = Math.sqrt(d2) || 1;
+      const push = (minDist - d) * 0.5;
+      a.x += (dx / d) * push;
+      a.y += (dy / d) * push;
+      b.x -= (dx / d) * push;
+      b.y -= (dy / d) * push;
+    }
+  }
+}
+
 export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): Racer[] {
-  const { racers, time, phase } = race;
+  const { racers, roamers, time, phase } = race;
   const active = racers.filter(racer => racer.time === null);
   const previousY = active.map(racer => racer.y);
   const current = fordFlow(time, phase);
+
+  stepRoamers(roamers, active);
 
   for (const racer of active) {
     const before = racer.y;
@@ -883,6 +1208,9 @@ export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): 
     }
     if (race.tramTriggerTime === null && racer.y >= TRAM_CROSSING.triggerY) {
       race.tramTriggerTime = time;
+    }
+    if (race.duckTriggerTime === null && racer.y >= DUCK_CROSSWALK.triggerY) {
+      race.duckTriggerTime = time;
     }
 
     if (
@@ -913,11 +1241,33 @@ export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): 
         time,
         phase,
         race.tramTriggerTime,
+        race.duckTriggerTime,
         race.farthest,
       );
       if (impact > 45 && time - racer.impact > 0.07) {
         racer.impact = time;
         onImpact(racer, obstacle, impact);
+      }
+    }
+
+    // 무작위 배회 방해꾼(산길 고라니 / 도심 킥라니) 충돌 판정
+    if (racer.lift < 16) {
+      for (const roamer of roamers) {
+        if (Math.abs(racer.y - roamer.y) > roamer.radius + racer.radius + 4) continue;
+        const hit = collide(racer, roamer.x, roamer.y, roamer.radius, roamer.vx, roamer.vy, 0.58);
+        if (hit > 0) {
+          // 충돌 반작용으로 고라니/킥라니도 반대쪽으로 튕기며 새 방향 탐색
+          const dx = roamer.x - racer.x;
+          const dy = roamer.y - racer.y;
+          const len = Math.hypot(dx, dy) || 1;
+          roamer.vx += (dx / len) * 105;
+          roamer.vy += (dy / len) * 80;
+          roamer.decisionTimer = Math.min(roamer.decisionTimer, 0.14);
+          if (hit > 35 && time - racer.impact > 0.07) {
+            racer.impact = time;
+            onImpact(racer, roamer, Math.max(hit, 115));
+          }
+        }
       }
     }
   }
@@ -933,7 +1283,15 @@ export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): 
     const racer = active[index];
     for (const obstacle of CHALLENGES) {
       if (Math.abs(racer.y - obstacle.y) <= obstacle.reach + racer.radius) {
-        collideObstacle(racer, obstacle, time, phase, race.tramTriggerTime, race.farthest);
+        collideObstacle(
+          racer,
+          obstacle,
+          time,
+          phase,
+          race.tramTriggerTime,
+          race.duckTriggerTime,
+          race.farthest,
+        );
       }
     }
     collideWalls(racer);

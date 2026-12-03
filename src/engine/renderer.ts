@@ -1,6 +1,7 @@
 import {
   CHALLENGES,
   COURSE,
+  DUCK_CROSSWALK,
   FINISH,
   FOREST_FORD,
   FUNNEL_START,
@@ -14,6 +15,7 @@ import {
   bridgeArm,
   clamp,
   crossingArms,
+  duckCrosswalkState,
   fordBanks,
   fordDepth,
   fordFlow,
@@ -28,12 +30,13 @@ import {
   tramCrossingState,
   zoneAt,
 } from './physics';
-import { drawStackedStroller, drawStackedTrain } from './strollerSprites';
+import { drawStackedRoamer, drawStackedStroller, drawStackedTrain } from './strollerSprites';
 import type {
   BarrierObstacle,
   BridgeGateObstacle,
   CanvasSize,
   CrossingObstacle,
+  DuckCrosswalkObstacle,
   FlagColor,
   Obstacle,
   PegObstacle,
@@ -42,6 +45,7 @@ import type {
   Racer,
   RavineSplit,
   RoadTruckObstacle,
+  RoamingHazard,
   RockObstacle,
   RollingLogObstacle,
   RoundaboutObstacle,
@@ -50,6 +54,7 @@ import type {
   ViewState,
   WorksiteSplit,
 } from './types';
+import type { DuckParadeMember } from './physics';
 
 type Point = [number, number];
 
@@ -556,10 +561,10 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
   const gradient = ctx.createLinearGradient(0, 0, 0, FINISH + 245);
   const stops: [number, string][] = [
     [0, COLORS[0].floor],
-    [1480, COLORS[0].floor],
-    [1840, COLORS[1].floor],
-    [3090, COLORS[1].floor],
-    [3490, COLORS[2].floor],
+    [1640, COLORS[0].floor],
+    [2000, COLORS[1].floor],
+    [4050, COLORS[1].floor],
+    [4430, COLORS[2].floor],
     [FINISH + 245, COLORS[2].floor],
   ];
   for (const [at, color] of stops) {
@@ -621,9 +626,56 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
     }
   }
 
+  // 산·숲길 고라니 출몰 초원 구간: 야생 풀포기 및 발자국 오솔길 질감
+  for (const [meadowFrom, meadowTo] of [
+    [1520, 1740],
+    [2110, 2750],
+    [3720, 4050],
+  ] as const) {
+    const mStart = Math.max(begin, meadowFrom);
+    const mEnd = Math.min(end, meadowTo);
+    if (mStart >= mEnd) continue;
+    for (let y = Math.ceil(mStart / 46) * 46; y < mEnd; y += 46) {
+      const [l, r] = trackEdges(y);
+      const span = r - l;
+      for (let k = 0; k < 3; k++) {
+        const gx = l + 28 + salt(y * 3 + k * 17) * Math.max(40, span - 56);
+        const gy = y + salt(y + k * 9) * 30;
+        const tuftCol = y < ZONES[1].at ? '#7da39e85' : '#6f8e5d8c';
+        line(
+          ctx,
+          [
+            [gx - 4, gy + 2],
+            [gx - 6, gy - 4],
+          ],
+          tuftCol,
+          1.5,
+        );
+        line(
+          ctx,
+          [
+            [gx, gy + 2],
+            [gx + 1, gy - 5],
+          ],
+          tuftCol,
+          1.6,
+        );
+        line(
+          ctx,
+          [
+            [gx + 4, gy + 2],
+            [gx + 7, gy - 3],
+          ],
+          tuftCol,
+          1.4,
+        );
+      }
+    }
+  }
+
   if (end > ZONES[2].at) {
     for (
-      let y = Math.max(3320, Math.ceil(begin / 74) * 74);
+      let y = Math.max(ZONES[2].at + 48, Math.ceil(begin / 74) * 74);
       y + 31 < Math.min(end, FUNNEL_START);
       y += 74
     ) {
@@ -637,6 +689,44 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
         '#f6efd8bf',
         3.2,
       );
+    }
+
+    // 도심 킥라니 공유킥보드 혼잡 대로 구간: 횡단보도 & 퍼스널 모빌리티 주의 다이아몬드 노면 표시
+    for (const crosswalkY of [4688, 5515]) {
+      if (crosswalkY + 26 < begin || crosswalkY - 10 > end) continue;
+      const [cl, cr] = trackEdges(crosswalkY);
+      for (let sx = cl + 18; sx + 14 < cr - 14; sx += 26) {
+        box(ctx, sx, crosswalkY - 9, 14, 22, 2, '#f4f2e6c8');
+      }
+    }
+    const aveStart = Math.max(begin, 4740);
+    const aveEnd = Math.min(end, 5480);
+    if (aveStart < aveEnd) {
+      for (let y = Math.ceil(aveStart / 148) * 148; y < aveEnd; y += 148) {
+        const [al, ar] = trackEdges(y);
+        for (const laneX of [al + (ar - al) * 0.25, al + (ar - al) * 0.75]) {
+          poly(
+            ctx,
+            [
+              [laneX, y - 13],
+              [laneX + 9, y],
+              [laneX, y + 13],
+              [laneX - 9, y],
+            ],
+            '#f2dc7888',
+          );
+          poly(
+            ctx,
+            [
+              [laneX, y - 7],
+              [laneX + 4.5, y],
+              [laneX, y + 7],
+              [laneX - 4.5, y],
+            ],
+            '#aeb9b5',
+          );
+        }
+      }
     }
   }
   // 트랙 양쪽 벽 안쪽으로 드리워지는 부드러운 내측 입체 음영(Inner rim AO)
@@ -2475,6 +2565,75 @@ function drawRoundabout(
   ctx.restore();
 }
 
+function drawDuckCrosswalk(ctx: CanvasRenderingContext2D, crosswalk: DuckCrosswalkObstacle): void {
+  const { left, right, y } = crosswalk;
+
+  // 양쪽 보도블록 대기 광장 & 화강암 연석 단차 (사진 속 인도 연석 분위기 재현)
+  for (const [padX0, padX1, tactileX] of [
+    [left - 142, left - 2, left - 16],
+    [right + 2, right + 142, right + 6],
+  ] as const) {
+    const padW = padX1 - padX0;
+    // 지면 그림자 및 석재 연석 하단 두께
+    box(ctx, padX0 - 2, y - 28, padW + 4, 62, 6, '#394b4766');
+    box(ctx, padX0, y - 31, padW, 62, 5, '#687470');
+    box(ctx, padX0, y - 34, padW, 59, 5, '#c6ccc6');
+    // 보도블록 줄눈 디테일
+    for (let gx = padX0 + 16; gx < padX1 - 8; gx += 18) {
+      line(
+        ctx,
+        [
+          [gx, y - 32],
+          [gx, y + 23],
+        ],
+        '#9ea8a288',
+        1,
+      );
+    }
+    line(
+      ctx,
+      [
+        [padX0 + 4, y - 6],
+        [padX1 - 4, y - 6],
+      ],
+      '#9ea8a288',
+      1,
+    );
+    // 노란 시각장애인 유도 점자블록 포인트
+    box(ctx, tactileX, y - 24, 9, 44, 2, '#dfb93b');
+    for (let ty = y - 20; ty <= y + 16; ty += 6) {
+      dot(ctx, tactileX + 3, ty, 1, '#fff0a6');
+      dot(ctx, tactileX + 6, ty, 1, '#fff0a6');
+    }
+  }
+
+  // 도로 위 상·하단 정지선
+  line(
+    ctx,
+    [
+      [left + 10, y - 31],
+      [right - 10, y - 31],
+    ],
+    '#f2efe0cf',
+    3.2,
+  );
+  line(
+    ctx,
+    [
+      [left + 10, y + 31],
+      [right - 10, y + 31],
+    ],
+    '#f2efe0a8',
+    2.6,
+  );
+
+  // 선명하고 도톰한 흰색 횡단보도 지브라 스트라이프
+  for (let sx = left + 14; sx + 15 <= right - 10; sx += 26) {
+    box(ctx, sx + 1, y - 18, 15, 38, 2, '#5c6b6752');
+    box(ctx, sx, y - 20, 15, 38, 2, '#f7f5e8eb');
+  }
+}
+
 function drawObstacle(
   ctx: CanvasRenderingContext2D,
   item: Obstacle,
@@ -2494,6 +2653,7 @@ function drawObstacle(
   else if (item.type === 'bridgeGate') drawBridgeGate(ctx, item, time, phase);
   else if (item.type === 'truck') drawTruck(ctx, item);
   else if (item.type === 'roundabout') drawRoundabout(ctx, item, time, phase);
+  else if (item.type === 'duckCrosswalk') drawDuckCrosswalk(ctx, item);
   else drawBarrier(ctx, item, zone);
 }
 
@@ -2645,6 +2805,208 @@ function drawRacer(
   }
 }
 
+function drawRoadsideWarningSign(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: 'gorani' | 'kickrani' | 'duck',
+): void {
+  // 표지판 기둥 및 지면 그림자
+  ellipse(ctx, x + 2, y + 3, 7, 3.2, '#1d38345c');
+  box(ctx, x - 2, y - 22, 4, 24, 1.5, '#55625e');
+  box(ctx, x - 1.2, y - 22, 1.8, 23, 1, '#8b9994');
+
+  // 노란 다이아몬드 주의 표지판 (입체 뒷면 두께 + 앞면)
+  const cy = y - 28;
+  poly(
+    ctx,
+    [
+      [x + 1.5, cy - 11],
+      [x + 12.5, cy],
+      [x + 1.5, cy + 11],
+      [x - 9.5, cy],
+    ],
+    '#7c591a',
+  );
+  poly(
+    ctx,
+    [
+      [x, cy - 11],
+      [x + 11, cy],
+      [x, cy + 11],
+      [x - 11, cy],
+    ],
+    '#f4c430',
+  );
+  poly(
+    ctx,
+    [
+      [x, cy - 8.5],
+      [x + 8.5, cy],
+      [x, cy + 8.5],
+      [x - 8.5, cy],
+    ],
+    '#28332e',
+  );
+  poly(
+    ctx,
+    [
+      [x, cy - 7.2],
+      [x + 7.2, cy],
+      [x, cy + 7.2],
+      [x - 7.2, cy],
+    ],
+    '#f7cf46',
+  );
+
+  // 심볼 픽토그램
+  if (kind === 'gorani') {
+    line(
+      ctx,
+      [
+        [x - 3, cy + 2.5],
+        [x + 1.5, cy - 0.5],
+        [x + 3.2, cy - 3.8],
+      ],
+      '#232b27',
+      2,
+    );
+    dot(ctx, x + 3.6, cy - 4, 1.4, '#232b27');
+  } else if (kind === 'duck') {
+    // 어미 오리 + 뒤따르는 아기 오리 픽토그램
+    ellipse(ctx, x + 1.2, cy + 1.4, 2.8, 1.9, '#232b27');
+    dot(ctx, x + 3.2, cy - 1.5, 1.6, '#232b27');
+    dot(ctx, x - 3.4, cy + 2.2, 1.3, '#232b27');
+  } else {
+    line(
+      ctx,
+      [
+        [x - 3.5, cy + 3],
+        [x + 2.8, cy + 3],
+        [x + 2.2, cy - 3.8],
+      ],
+      '#232b27',
+      1.9,
+    );
+    dot(ctx, x - 3.2, cy + 3.6, 1.5, '#232b27');
+    dot(ctx, x + 3, cy + 3.6, 1.5, '#232b27');
+  }
+}
+
+function drawRoamer(ctx: CanvasRenderingContext2D, roamer: RoamingHazard, time: number): void {
+  const isGorani = roamer.type === 'gorani';
+  const speed = Math.hypot(roamer.vx, roamer.vy);
+  const hopLift = isGorani && speed > 30 ? Math.abs(Math.sin(roamer.stridePhase * 1.3)) * 5.8 : 0;
+
+  // 빠른 질주 시 발굽 흙먼지 / 전동 킥보드 타이어 스키드 파티클
+  if (speed > 165) {
+    const dustColor = isGorani ? '#bfa47288' : '#f2df6d82';
+    for (let i = 0; i < 3; i++) {
+      const seed = Math.floor(time * 16) + i * 11 + roamer.id * 17;
+      const lag = 0.032 + salt(seed) * 0.038;
+      const spread = (salt(seed + 5) - 0.5) * 16;
+      dot(
+        ctx,
+        roamer.x - roamer.vx * lag + spread,
+        roamer.y - roamer.vy * lag + 5,
+        1.5 + salt(seed + 9) * 1.8,
+        dustColor,
+      );
+    }
+  }
+
+  // 킥라니 전방 LED 헤드라이트 노면 조사광
+  if (!isGorani) {
+    const fx = -Math.sin(roamer.heading);
+    const fy = Math.cos(roamer.heading);
+    const px = -fy;
+    const py = fx;
+    poly(
+      ctx,
+      [
+        [roamer.x + fx * 10, roamer.y + fy * 10 + 5],
+        [roamer.x + fx * 40 + px * 13.5, roamer.y + fy * 40 + py * 13.5 + 5],
+        [roamer.x + fx * 40 - px * 13.5, roamer.y + fy * 40 - py * 13.5 + 5],
+      ],
+      '#fff7a836',
+    );
+  }
+
+  // 지면 투영 그림자 (덩치 확대 반영, 고라니 점프 시 약간 작아짐)
+  const shadowScale = 1 - hopLift * 0.03;
+  ellipse(
+    ctx,
+    roamer.x + 2,
+    roamer.y + 9,
+    (isGorani ? 18 : 16.8) * shadowScale,
+    (isGorani ? 9.2 : 8.6) * shadowScale,
+    '#1f3d3866',
+  );
+
+  const drew = drawStackedRoamer(
+    ctx,
+    roamer.type,
+    roamer.x,
+    roamer.y + 5,
+    roamer.heading,
+    time,
+    roamer.id,
+    hopLift,
+  );
+
+  if (!drew) {
+    ctx.save();
+    ctx.translate(roamer.x, roamer.y - hopLift);
+    ctx.rotate(roamer.heading);
+    if (isGorani) {
+      ellipse(ctx, 0, 0, 10, 16, '#9d6b3b');
+      dot(ctx, 0, 12, 6, '#b6804c');
+    } else {
+      box(ctx, -5, -15, 10, 30, 3.5, '#f2c318');
+      dot(ctx, 0, -2, 7.5, '#e05d44');
+    }
+    ctx.restore();
+  }
+}
+
+function drawDuckMember(ctx: CanvasRenderingContext2D, duck: DuckParadeMember, time: number): void {
+  const isMom = duck.kind === 'duckMom';
+  const shadowScale = 1 - duck.bobLift * 0.04;
+  ellipse(
+    ctx,
+    duck.x + 1.4,
+    duck.y + (isMom ? 7.2 : 5.6),
+    (isMom ? 14.2 : 9.4) * shadowScale,
+    (isMom ? 7.2 : 5.0) * shadowScale,
+    '#1f3d3862',
+  );
+
+  const drew = drawStackedRoamer(
+    ctx,
+    duck.kind,
+    duck.x,
+    duck.y + 4,
+    duck.heading,
+    time,
+    duck.id,
+    duck.bobLift,
+  );
+
+  if (!drew) {
+    ctx.save();
+    ctx.translate(duck.x, duck.y - duck.bobLift);
+    ctx.rotate(duck.heading);
+    if (isMom) {
+      ellipse(ctx, 0, 0, 9, 13, '#9e764c');
+      dot(ctx, 0, 9, 5.5, '#c29a68');
+    } else {
+      ellipse(ctx, 0, 0, 6, 8, '#f4d25c');
+      dot(ctx, 0, 5.5, 4, '#5a4226');
+    }
+    ctx.restore();
+  }
+}
+
 function drawRacerLabel(ctx: CanvasRenderingContext2D, racer: Racer, x: number, y: number): void {
   const drawY = y - racer.lift * 0.78;
   ctx.font = '700 13px system-ui, sans-serif';
@@ -2701,10 +3063,32 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
     if (item.y + extent < low || item.y - extent - 40 > high) continue;
     drawObstacle(ctx, item, race.time, race.phase, race.tramTriggerTime, race.farthest);
   }
+  for (const [signY, side, kind] of [
+    [1545, 0, 'gorani'],
+    [2135, 0, 'gorani'],
+    [3745, 1, 'gorani'],
+    [4715, 0, 'kickrani'],
+    [5485, 1, 'kickrani'],
+    [6355, 0, 'kickrani'],
+    [6975, 0, 'duck'],
+    [6975, 1, 'duck'],
+  ] as const) {
+    if (signY < low - 25 || signY > high + 40) continue;
+    const edge = trackEdges(signY)[side];
+    const signX = side === 0 ? edge - 14 : edge + 14;
+    drawRoadsideWarningSign(ctx, signX, signY, kind);
+  }
   const trainVisible = TRAM_CROSSING.railY + 40 >= low && TRAM_CROSSING.railY - 75 <= high;
   let trainDrawn = !trainVisible;
   const visibleLabels: Array<{ racer: Racer; x: number; y: number }> = [];
-  for (const racer of [...race.racers].sort((a, b) => a.y - b.y)) {
+
+  type DynamicRenderItem =
+    | { kind: 'racer'; y: number; x: number; racer: Racer; finishIndex: number }
+    | { kind: 'roamer'; y: number; roamer: RoamingHazard }
+    | { kind: 'duck'; y: number; duck: DuckParadeMember };
+
+  const dynamicItems: DynamicRenderItem[] = [];
+  for (const racer of race.racers) {
     const finishIndex = race.arrivals.indexOf(racer);
     let { x, y } = racer;
     if (finishIndex >= 0 && racer.time !== null) {
@@ -2715,10 +3099,43 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
       const [leftEdge, rightEdge] = trackEdges(y);
       x = clamp(x + (targetX - x) * blend, leftEdge + racer.radius, rightEdge - racer.radius);
     }
-    if (!trainDrawn && y >= TRAM_CROSSING.railY) {
+    dynamicItems.push({ kind: 'racer', y, x, racer, finishIndex });
+  }
+  for (const roamer of race.roamers) {
+    if (roamer.y >= low - 48 && roamer.y <= high + 68) {
+      dynamicItems.push({ kind: 'roamer', y: roamer.y, roamer });
+    }
+  }
+  if (DUCK_CROSSWALK.y + 52 >= low && DUCK_CROSSWALK.y - 68 <= high) {
+    const { ducks } = duckCrosswalkState(
+      DUCK_CROSSWALK,
+      race.time,
+      race.phase,
+      race.duckTriggerTime,
+      race.farthest,
+    );
+    for (const duck of ducks) {
+      if (duck.x >= DUCK_CROSSWALK.left - 135 && duck.x <= DUCK_CROSSWALK.right + 135) {
+        dynamicItems.push({ kind: 'duck', y: duck.y, duck });
+      }
+    }
+  }
+  dynamicItems.sort((a, b) => a.y - b.y);
+
+  for (const entry of dynamicItems) {
+    if (!trainDrawn && entry.y >= TRAM_CROSSING.railY) {
       drawTramTrain(ctx, TRAM_CROSSING, race.time, race.phase, race.tramTriggerTime, race.farthest);
       trainDrawn = true;
     }
+    if (entry.kind === 'roamer') {
+      drawRoamer(ctx, entry.roamer, race.time);
+      continue;
+    }
+    if (entry.kind === 'duck') {
+      drawDuckMember(ctx, entry.duck, race.time);
+      continue;
+    }
+    const { racer, x, y, finishIndex } = entry;
     if (y < low - 36 || y > high + 54) continue;
     const leading = race.leader === racer && race.state !== 'ready' && race.state !== 'countdown';
     const spacing = race.racers.every(
@@ -2824,6 +3241,30 @@ export function drawMinimap(
       }
       continue;
     }
+    if (obstacle.type === 'duckCrosswalk') {
+      const dy = mapY(obstacle.y);
+      line(
+        ctx,
+        [
+          [mapX(obstacle.left), dy],
+          [mapX(obstacle.right), dy],
+        ],
+        '#f4f2e2b8',
+        1.4,
+      );
+      const { ducks } = duckCrosswalkState(
+        obstacle,
+        race.time,
+        race.phase,
+        race.duckTriggerTime,
+        race.farthest,
+      );
+      for (const duck of ducks) {
+        if (duck.x < obstacle.left - 18 || duck.x > obstacle.right + 18) continue;
+        dot(ctx, mapX(duck.x), dy, duck.kind === 'duckMom' ? 2.1 : 1.5, '#f6d458');
+      }
+      continue;
+    }
     const center = trackCenter(obstacle.y);
     line(
       ctx,
@@ -2878,6 +3319,13 @@ export function drawMinimap(
   ctx.strokeStyle = '#e1fb83';
   ctx.lineWidth = 1.1;
   ctx.strokeRect(left, top, right - left, bottom - top);
+
+  for (const roamer of race.roamers) {
+    const hx = mapX(roamer.x);
+    const hy = mapY(roamer.y);
+    dot(ctx, hx, hy, 2.65, '#172b23');
+    dot(ctx, hx, hy, 1.85, roamer.type === 'gorani' ? '#d98b48' : '#f5cf27');
+  }
 
   for (const racer of race.racers) {
     if (racer === race.leader) continue;

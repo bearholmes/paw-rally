@@ -3,6 +3,10 @@ import calicoCatUrl from '../assets/strollers/calicoCat.png';
 import cheeseCatUrl from '../assets/strollers/cheeseCat.png';
 import corgiUrl from '../assets/strollers/corgi.png';
 import goldenUrl from '../assets/strollers/golden.png';
+import hazardDuckMomUrl from '../assets/strollers/hazard_duck_mom.png';
+import hazardDucklingUrl from '../assets/strollers/hazard_duckling.png';
+import hazardGoraniUrl from '../assets/strollers/hazard_gorani.png';
+import hazardKickraniUrl from '../assets/strollers/hazard_kickrani.png';
 import huskyUrl from '../assets/strollers/husky.png';
 import pugUrl from '../assets/strollers/pug.png';
 import russianBlueUrl from '../assets/strollers/russianBlue.png';
@@ -14,7 +18,7 @@ import strollerFabricUrl from '../assets/strollers/stroller_fabric.png';
 import trainCoachUrl from '../assets/strollers/train_coach.png';
 import trainLocoUrl from '../assets/strollers/train_loco.png';
 import tuxedoCatUrl from '../assets/strollers/tuxedoCat.png';
-import type { PetBreed } from './types';
+import type { HazardSpriteKind, PetBreed } from './types';
 
 // 고정 정규화 볼륨 규격 (scripts/build_stroller_stacks.py와 동일)
 export const SLICE_W = 34;
@@ -26,6 +30,11 @@ const TRAIN_LOCO_W = 112;
 const TRAIN_COACH_W = 104;
 const TRAIN_L = 36;
 const TRAIN_H = 38;
+
+// 배회 방해꾼(고라니·킥라니) 볼륨 규격 (scripts/build_hazard_stacks.py와 동일)
+const HAZ_W = 32;
+const HAZ_L = 42;
+const HAZ_H = 40;
 
 // Sprite-stacking 렌더링 상수 (SKILL.md Step 3 규격 준수)
 const SQUASH = 0.66;
@@ -40,6 +49,13 @@ export const TILE_ANCHOR_Y = 56; // 바퀴 바닥 접지 중심점
 
 // 월드 좌표계 스케일 (유모차 바퀴 폭 ≈ 30 월드 유닛으로 물리 반경 RADIUS=15와 일치)
 export const WORLD_PER_ART_PX = 0.88;
+// 방해꾼 종류별 월드 스케일 (고라니·킥라니는 큼직하게, 어미 오리와 아기 오리는 사진 속 실제 비율 약 2:1 재현)
+const HAZARD_WORLD_SCALES: Record<HazardSpriteKind, number> = {
+  gorani: WORLD_PER_ART_PX * 1.24,
+  kickrani: WORLD_PER_ART_PX * 1.24,
+  duckMom: WORLD_PER_ART_PX * 1.16,
+  duckling: WORLD_PER_ART_PX * 0.86,
+};
 
 const BREED_URLS: Record<PetBreed, string> = {
   corgi: corgiUrl,
@@ -62,6 +78,7 @@ interface LoadedAssets {
   riders: Record<PetBreed, HTMLImageElement>;
   trainLoco: HTMLImageElement;
   trainCoach: HTMLImageElement;
+  hazards: Record<HazardSpriteKind, HTMLImageElement>;
 }
 
 interface BakedTrainSprites {
@@ -78,6 +95,7 @@ interface VariantAtlas {
 
 let loadedAssets: LoadedAssets | null = null;
 let bakedTrain: BakedTrainSprites | null = null;
+const roamerAtlasCache = new Map<HazardSpriteKind, HTMLCanvasElement>();
 let loadStarted = false;
 const readyListeners = new Set<() => void>();
 const variantCache = new Map<string, VariantAtlas>();
@@ -114,46 +132,76 @@ export function ensureStrollerAssetsLoaded(): void {
     loadImage(strollerChassisUrl),
     loadImage(trainLocoUrl),
     loadImage(trainCoachUrl),
+    loadImage(hazardGoraniUrl),
+    loadImage(hazardKickraniUrl),
+    loadImage(hazardDuckMomUrl),
+    loadImage(hazardDucklingUrl),
     ...breedEntries.map(([, url]) => loadImage(url)),
   ])
-    .then(([fabricImg, chassisImg, trainLocoImg, trainCoachImg, ...riderImgs]) => {
-      validateStrip(fabricImg, 'stroller_fabric');
-      validateStrip(chassisImg, 'stroller_chassis');
-      if (
-        trainLocoImg.width !== TRAIN_LOCO_W * TRAIN_H ||
-        trainLocoImg.height !== TRAIN_L ||
-        trainCoachImg.width !== TRAIN_COACH_W * TRAIN_H ||
-        trainCoachImg.height !== TRAIN_L
-      ) {
-        throw new Error('Invalid train slice strip dimensions');
-      }
+    .then(
+      ([
+        fabricImg,
+        chassisImg,
+        trainLocoImg,
+        trainCoachImg,
+        goraniImg,
+        kickraniImg,
+        duckMomImg,
+        ducklingImg,
+        ...riderImgs
+      ]) => {
+        validateStrip(fabricImg, 'stroller_fabric');
+        validateStrip(chassisImg, 'stroller_chassis');
+        if (
+          trainLocoImg.width !== TRAIN_LOCO_W * TRAIN_H ||
+          trainLocoImg.height !== TRAIN_L ||
+          trainCoachImg.width !== TRAIN_COACH_W * TRAIN_H ||
+          trainCoachImg.height !== TRAIN_L ||
+          goraniImg.width !== HAZ_W * HAZ_H ||
+          goraniImg.height !== HAZ_L ||
+          kickraniImg.width !== HAZ_W * HAZ_H ||
+          kickraniImg.height !== HAZ_L ||
+          duckMomImg.width !== HAZ_W * HAZ_H ||
+          duckMomImg.height !== HAZ_L ||
+          ducklingImg.width !== HAZ_W * HAZ_H ||
+          ducklingImg.height !== HAZ_L
+        ) {
+          throw new Error('Invalid auxiliary slice strip dimensions');
+        }
 
-      const fabCanvas = document.createElement('canvas');
-      fabCanvas.width = fabricImg.width;
-      fabCanvas.height = fabricImg.height;
-      const fabCtx = fabCanvas.getContext('2d', { willReadFrequently: true });
-      if (!fabCtx) return;
-      fabCtx.drawImage(fabricImg, 0, 0);
-      const fabricData = fabCtx.getImageData(0, 0, fabCanvas.width, fabCanvas.height);
+        const fabCanvas = document.createElement('canvas');
+        fabCanvas.width = fabricImg.width;
+        fabCanvas.height = fabricImg.height;
+        const fabCtx = fabCanvas.getContext('2d', { willReadFrequently: true });
+        if (!fabCtx) return;
+        fabCtx.drawImage(fabricImg, 0, 0);
+        const fabricData = fabCtx.getImageData(0, 0, fabCanvas.width, fabCanvas.height);
 
-      const riders = {} as Record<PetBreed, HTMLImageElement>;
-      breedEntries.forEach(([breed], index) => {
-        const img = riderImgs[index];
-        validateStrip(img, breed);
-        riders[breed] = img;
-      });
+        const riders = {} as Record<PetBreed, HTMLImageElement>;
+        breedEntries.forEach(([breed], index) => {
+          const img = riderImgs[index];
+          validateStrip(img, breed);
+          riders[breed] = img;
+        });
 
-      loadedAssets = {
-        fabricData,
-        chassis: chassisImg,
-        riders,
-        trainLoco: trainLocoImg,
-        trainCoach: trainCoachImg,
-      };
-      for (const listener of readyListeners) {
-        listener();
-      }
-    })
+        loadedAssets = {
+          fabricData,
+          chassis: chassisImg,
+          riders,
+          trainLoco: trainLocoImg,
+          trainCoach: trainCoachImg,
+          hazards: {
+            gorani: goraniImg,
+            kickrani: kickraniImg,
+            duckMom: duckMomImg,
+            duckling: ducklingImg,
+          },
+        };
+        for (const listener of readyListeners) {
+          listener();
+        }
+      },
+    )
     .catch(() => {
       // 이미지 디코딩 실패 시 폴백 렌더러 유지
     });
@@ -519,5 +567,103 @@ export function drawStackedTrain(
 
   ctx.imageSmoothingEnabled = prevSmoothing;
   ctx.restore();
+  return true;
+}
+
+function getOrBakeRoamerAtlas(kind: HazardSpriteKind): HTMLCanvasElement | null {
+  if (!loadedAssets) {
+    ensureStrollerAssetsLoaded();
+    return null;
+  }
+  const cached = roamerAtlasCache.get(kind);
+  if (cached) return cached;
+
+  const strip = loadedAssets.hazards[kind];
+  const atlasW = TILE_W * ANGLE_STEPS;
+  const atlasH = TILE_H * SWAY_FRAMES;
+  const atlas = document.createElement('canvas');
+  atlas.width = atlasW;
+  atlas.height = atlasH;
+  const ctx = atlas.getContext('2d', { willReadFrequently: true });
+
+  if (ctx) {
+    const ox = -(HAZ_W - 1) * 0.5;
+    const oy = -(HAZ_L - 1) * 0.5;
+    const isDuck = kind === 'duckMom' || kind === 'duckling';
+    ctx.imageSmoothingEnabled = false;
+
+    for (let row = 0; row < SWAY_FRAMES; row++) {
+      const swaySign = row === 0 ? 1 : -1;
+      const baseY = row * TILE_H + TILE_ANCHOR_Y;
+      for (let step = 0; step < ANGLE_STEPS; step++) {
+        const turnRad = (step / ANGLE_STEPS) * Math.PI * 2;
+        const baseX = step * TILE_W + TILE_ANCHOR_X;
+        for (let z = 0; z < HAZ_H; z++) {
+          // 오리는 뒤뚱뒤뚱(좌우 엉덩이·머리 흔들림), 고라니·킥라니는 상부 흔들림 표현
+          const swayX = isDuck
+            ? z > 5
+              ? swaySign * ((z - 5) / 22) * 0.85
+              : 0
+            : z > 15
+              ? Math.sin(swaySign * 0.9 - z * 0.32) * 0.7
+              : 0;
+          ctx.save();
+          ctx.translate(Math.round(baseX + swayX), Math.round(baseY - z * SPACING));
+          ctx.scale(1, SQUASH);
+          ctx.rotate(turnRad);
+          ctx.drawImage(strip, z * HAZ_W, 0, HAZ_W, HAZ_L, ox, oy, HAZ_W, HAZ_L);
+          ctx.restore();
+        }
+      }
+    }
+    applyOuterOutline(ctx, atlasW, atlasH);
+  }
+
+  roamerAtlasCache.set(kind, atlas);
+  return atlas;
+}
+
+/**
+ * 방해꾼 캐릭터(산길 고라니 / 도심 킥라니 / 횡단보도 어미·아기 오리)를 32방향 아틀라스로 렌더링한다.
+ */
+export function drawStackedRoamer(
+  ctx: CanvasRenderingContext2D,
+  kind: HazardSpriteKind,
+  x: number,
+  y: number,
+  turnRad: number,
+  time: number,
+  roamerId: number,
+  hopLift: number,
+): boolean {
+  const atlas = getOrBakeRoamerAtlas(kind);
+  if (!atlas) return false;
+
+  const worldScale = HAZARD_WORLD_SCALES[kind];
+  const drawW = TILE_W * worldScale;
+  const drawH = TILE_H * worldScale;
+  const destX = x - TILE_ANCHOR_X * worldScale;
+  const destY = y - hopLift - TILE_ANCHOR_Y * worldScale;
+
+  const twoPi = Math.PI * 2;
+  const normalized = ((turnRad % twoPi) + twoPi) % twoPi;
+  const angleIndex = Math.round((normalized / twoPi) * ANGLE_STEPS) % ANGLE_STEPS;
+  const swayRate = kind === 'duckling' ? 9.5 : kind === 'duckMom' ? 7.5 : 6.5;
+  const swayFrame = Math.floor(time * swayRate + roamerId * 1.3) % SWAY_FRAMES;
+
+  const prevSmoothing = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(
+    atlas,
+    angleIndex * TILE_W,
+    swayFrame * TILE_H,
+    TILE_W,
+    TILE_H,
+    destX,
+    destY,
+    drawW,
+    drawH,
+  );
+  ctx.imageSmoothingEnabled = prevSmoothing;
   return true;
 }
