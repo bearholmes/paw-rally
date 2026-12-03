@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { PointerEvent, RefObject } from 'react';
+import { getBreedSpec } from '../engine';
 import type { RaceHudSnapshot, RaceStatus } from '../engine';
 import { formatTime } from '../utils/format';
 import { CheckIcon, CloseIcon, CopyIcon, PauseIcon, PetIcon, PlayIcon, ResetIcon } from './Icons';
@@ -242,11 +243,17 @@ export function RaceStage({
                 <CloseIcon />
               </button>
               <div className="podium-pet" id="podium-pet" aria-hidden="true">
-                <PetIcon pet={champion.pet} size={56} />
+                <PetIcon
+                  pet={champion.pet}
+                  breed={champion.breed}
+                  color={champion.color}
+                  size={84}
+                />
               </div>
               <h2 id="winner">1위 {champion.name}</h2>
               <p id="winning-time">
-                {formatTime(champion.time, 2)} · {champion.totalRacers}명 완주
+                {getBreedSpec(champion.breed).label} · {formatTime(champion.time, 2)} ·{' '}
+                {champion.totalRacers}명 완주
               </p>
 
               {runnersUp.length > 0 && (
@@ -256,6 +263,7 @@ export function RaceStage({
                       <span className={`podium-badge medal-${entry.position}`}>
                         {entry.position}위
                       </span>
+                      <PetIcon pet={entry.pet} breed={entry.breed} color={entry.color} size={22} />
                       <span className="podium-runner-name" title={entry.name}>
                         {entry.name}
                       </span>

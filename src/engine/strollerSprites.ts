@@ -1,0 +1,523 @@
+import bichonUrl from '../assets/strollers/bichon.png';
+import calicoCatUrl from '../assets/strollers/calicoCat.png';
+import cheeseCatUrl from '../assets/strollers/cheeseCat.png';
+import corgiUrl from '../assets/strollers/corgi.png';
+import goldenUrl from '../assets/strollers/golden.png';
+import huskyUrl from '../assets/strollers/husky.png';
+import pugUrl from '../assets/strollers/pug.png';
+import russianBlueUrl from '../assets/strollers/russianBlue.png';
+import scottishFoldUrl from '../assets/strollers/scottishFold.png';
+import shibaUrl from '../assets/strollers/shiba.png';
+import siameseCatUrl from '../assets/strollers/siameseCat.png';
+import strollerChassisUrl from '../assets/strollers/stroller_chassis.png';
+import strollerFabricUrl from '../assets/strollers/stroller_fabric.png';
+import trainCoachUrl from '../assets/strollers/train_coach.png';
+import trainLocoUrl from '../assets/strollers/train_loco.png';
+import tuxedoCatUrl from '../assets/strollers/tuxedoCat.png';
+import type { PetBreed } from './types';
+
+// 고정 정규화 볼륨 규격 (scripts/build_stroller_stacks.py와 동일)
+export const SLICE_W = 34;
+export const SLICE_H = 46;
+export const SLICE_COUNT = 42;
+
+// 기차 슬라이스 볼륨 규격 (scripts/build_train_stacks.py와 동일)
+const TRAIN_LOCO_W = 112;
+const TRAIN_COACH_W = 104;
+const TRAIN_L = 36;
+const TRAIN_H = 38;
+
+// Sprite-stacking 렌더링 상수 (SKILL.md Step 3 규격 준수)
+const SQUASH = 0.66;
+const SPACING = 1.15;
+const ANGLE_STEPS = 32;
+const SWAY_FRAMES = 2;
+
+export const TILE_W = 58;
+export const TILE_H = 78;
+export const TILE_ANCHOR_X = TILE_W * 0.5;
+export const TILE_ANCHOR_Y = 56; // 바퀴 바닥 접지 중심점
+
+// 월드 좌표계 스케일 (유모차 바퀴 폭 ≈ 30 월드 유닛으로 물리 반경 RADIUS=15와 일치)
+export const WORLD_PER_ART_PX = 0.88;
+
+const BREED_URLS: Record<PetBreed, string> = {
+  corgi: corgiUrl,
+  tuxedoCat: tuxedoCatUrl,
+  shiba: shibaUrl,
+  calicoCat: calicoCatUrl,
+  golden: goldenUrl,
+  cheeseCat: cheeseCatUrl,
+  bichon: bichonUrl,
+  siameseCat: siameseCatUrl,
+  husky: huskyUrl,
+  russianBlue: russianBlueUrl,
+  pug: pugUrl,
+  scottishFold: scottishFoldUrl,
+};
+
+interface LoadedAssets {
+  fabricData: ImageData;
+  chassis: HTMLImageElement;
+  riders: Record<PetBreed, HTMLImageElement>;
+  trainLoco: HTMLImageElement;
+  trainCoach: HTMLImageElement;
+}
+
+interface BakedTrainSprites {
+  loco: HTMLCanvasElement;
+  coach: HTMLCanvasElement;
+  anchorY: number;
+}
+
+interface VariantAtlas {
+  strip: HTMLCanvasElement;
+  atlas: HTMLCanvasElement; // (TILE_W * ANGLE_STEPS) x (TILE_H * SWAY_FRAMES)
+  portraitUrl: string;
+}
+
+let loadedAssets: LoadedAssets | null = null;
+let bakedTrain: BakedTrainSprites | null = null;
+let loadStarted = false;
+const readyListeners = new Set<() => void>();
+const variantCache = new Map<string, VariantAtlas>();
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load sprite strip: ${src}`));
+    img.src = src;
+  });
+}
+
+function validateStrip(img: HTMLImageElement, label: string): void {
+  if (
+    img.width % SLICE_COUNT !== 0 ||
+    img.width / SLICE_COUNT !== SLICE_W ||
+    img.height !== SLICE_H
+  ) {
+    throw new Error(
+      `Invalid slice strip dimensions for ${label}: ${img.width}x${img.height} (expected ${SLICE_W * SLICE_COUNT}x${SLICE_H})`,
+    );
+  }
+}
+
+export function ensureStrollerAssetsLoaded(): void {
+  if (loadStarted || typeof document === 'undefined') return;
+  loadStarted = true;
+
+  const breedEntries = Object.entries(BREED_URLS) as [PetBreed, string][];
+  void Promise.all([
+    loadImage(strollerFabricUrl),
+    loadImage(strollerChassisUrl),
+    loadImage(trainLocoUrl),
+    loadImage(trainCoachUrl),
+    ...breedEntries.map(([, url]) => loadImage(url)),
+  ])
+    .then(([fabricImg, chassisImg, trainLocoImg, trainCoachImg, ...riderImgs]) => {
+      validateStrip(fabricImg, 'stroller_fabric');
+      validateStrip(chassisImg, 'stroller_chassis');
+      if (
+        trainLocoImg.width !== TRAIN_LOCO_W * TRAIN_H ||
+        trainLocoImg.height !== TRAIN_L ||
+        trainCoachImg.width !== TRAIN_COACH_W * TRAIN_H ||
+        trainCoachImg.height !== TRAIN_L
+      ) {
+        throw new Error('Invalid train slice strip dimensions');
+      }
+
+      const fabCanvas = document.createElement('canvas');
+      fabCanvas.width = fabricImg.width;
+      fabCanvas.height = fabricImg.height;
+      const fabCtx = fabCanvas.getContext('2d', { willReadFrequently: true });
+      if (!fabCtx) return;
+      fabCtx.drawImage(fabricImg, 0, 0);
+      const fabricData = fabCtx.getImageData(0, 0, fabCanvas.width, fabCanvas.height);
+
+      const riders = {} as Record<PetBreed, HTMLImageElement>;
+      breedEntries.forEach(([breed], index) => {
+        const img = riderImgs[index];
+        validateStrip(img, breed);
+        riders[breed] = img;
+      });
+
+      loadedAssets = {
+        fabricData,
+        chassis: chassisImg,
+        riders,
+        trainLoco: trainLocoImg,
+        trainCoach: trainCoachImg,
+      };
+      for (const listener of readyListeners) {
+        listener();
+      }
+    })
+    .catch(() => {
+      // 이미지 디코딩 실패 시 폴백 렌더러 유지
+    });
+}
+
+export function isStrollerAssetsReady(): boolean {
+  return loadedAssets !== null;
+}
+
+export function subscribeStrollerAssets(listener: () => void): () => void {
+  ensureStrollerAssetsLoaded();
+  readyListeners.add(listener);
+  return () => {
+    readyListeners.delete(listener);
+  };
+}
+
+function parseHexColor(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return [39, 176, 162];
+  return [
+    Number.parseInt(clean.slice(0, 2), 16),
+    Number.parseInt(clean.slice(2, 4), 16),
+    Number.parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+/**
+ * 3-레이어 슬라이스 스트립(패브릭 틴팅 + 섀시 + 품종 라이더)을 합성한다.
+ */
+function buildCompositeStrip(
+  assets: LoadedAssets,
+  breed: PetBreed,
+  color: string,
+): HTMLCanvasElement {
+  const width = SLICE_W * SLICE_COUNT;
+  const height = SLICE_H;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const [cr, cg, cb] = parseHexColor(color);
+  const src = assets.fabricData.data;
+  const tinted = ctx.createImageData(width, height);
+  const dst = tinted.data;
+
+  for (let i = 0; i < src.length; i += 4) {
+    const a = src[i + 3];
+    if (a === 0) continue;
+    const lum = src[i] / 205;
+    dst[i] = Math.min(255, Math.round(cr * lum));
+    dst[i + 1] = Math.min(255, Math.round(cg * lum));
+    dst[i + 2] = Math.min(255, Math.round(cb * lum));
+    dst[i + 3] = a;
+  }
+
+  ctx.putImageData(tinted, 0, 0);
+  ctx.drawImage(assets.chassis, 0, 0);
+  ctx.drawImage(assets.riders[breed], 0, 0);
+  return canvas;
+}
+
+/**
+ * 완성된 스택 알파 바깥에 단 1회 1px 다크 아웃라인을 입힌다 (SKILL.md: Outline once, never per slice).
+ */
+function applyOuterOutline(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  const srcImage = ctx.getImageData(0, 0, width, height);
+  const src = srcImage.data;
+  const outImage = ctx.createImageData(width, height);
+  const dst = outImage.data;
+
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const idx = (row + x) * 4;
+      if (src[idx + 3] > 128) {
+        dst[idx] = src[idx];
+        dst[idx + 1] = src[idx + 1];
+        dst[idx + 2] = src[idx + 2];
+        dst[idx + 3] = 255;
+      } else {
+        const up = y > 0 && src[((y - 1) * width + x) * 4 + 3] > 128;
+        const dn = y < height - 1 && src[((y + 1) * width + x) * 4 + 3] > 128;
+        const lt = x > 0 && src[(row + x - 1) * 4 + 3] > 128;
+        const rt = x < width - 1 && src[(row + x + 1) * 4 + 3] > 128;
+        if (up || dn || lt || rt) {
+          dst[idx] = 26;
+          dst[idx + 1] = 32;
+          dst[idx + 2] = 38;
+          dst[idx + 3] = 255;
+        }
+      }
+    }
+  }
+  ctx.putImageData(outImage, 0, 0);
+}
+
+function drawRawStackToBuffer(
+  ctx: CanvasRenderingContext2D,
+  strip: HTMLCanvasElement,
+  cx: number,
+  cyBase: number,
+  turnRad: number,
+  swayPhase: number,
+  pitchTilt = 0,
+): void {
+  // 대칭 회전 중심 (SKILL.md: -(w - 1) * 0.5)
+  const ox = -(SLICE_W - 1) * 0.5;
+  const oy = -(SLICE_H - 1) * 0.5;
+  ctx.imageSmoothingEnabled = false;
+
+  for (let z = 0; z < SLICE_COUNT; z++) {
+    const windX =
+      swayPhase !== 0 && z > 19 ? Math.sin(swayPhase - z * 0.36) * ((z - 19) / 20) * 0.95 : 0;
+    const pitchY = pitchTilt !== 0 ? (z - 14) * Math.sin(pitchTilt) * 0.72 : 0;
+
+    ctx.save();
+    ctx.translate(Math.round(cx + windX), Math.round(cyBase - z * SPACING - pitchY));
+    ctx.scale(1, SQUASH);
+    ctx.rotate(turnRad);
+    ctx.drawImage(strip, z * SLICE_W, 0, SLICE_W, SLICE_H, ox, oy, SLICE_W, SLICE_H);
+    ctx.restore();
+  }
+}
+
+function buildPortraitDataUrl(strip: HTMLCanvasElement): string {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return '';
+
+  // 대표 3/4 컨셉뷰 각도(-36°)로 개모차 옆면·앞발·스카프·얼굴·큰 귀까지 잘림 없이 담아낸다.
+  drawRawStackToBuffer(ctx, strip, size * 0.5, 52, (-36 * Math.PI) / 180, 0.8, 0);
+  applyOuterOutline(ctx, size, size);
+  return canvas.toDataURL('image/png');
+}
+
+function getOrBakeVariant(breed: PetBreed, color: string): VariantAtlas | null {
+  if (!loadedAssets) {
+    ensureStrollerAssetsLoaded();
+    return null;
+  }
+  const key = `${breed}:${color.toLowerCase()}`;
+  const cached = variantCache.get(key);
+  if (cached) return cached;
+
+  const strip = buildCompositeStrip(loadedAssets, breed, color);
+  const atlasW = TILE_W * ANGLE_STEPS;
+  const atlasH = TILE_H * SWAY_FRAMES;
+  const atlas = document.createElement('canvas');
+  atlas.width = atlasW;
+  atlas.height = atlasH;
+  const ctx = atlas.getContext('2d', { willReadFrequently: true });
+
+  if (ctx) {
+    for (let row = 0; row < SWAY_FRAMES; row++) {
+      const swayPhase = row === 0 ? 0.9 : -0.9;
+      const baseY = row * TILE_H + TILE_ANCHOR_Y;
+      for (let step = 0; step < ANGLE_STEPS; step++) {
+        const turnRad = (step / ANGLE_STEPS) * Math.PI * 2;
+        const baseX = step * TILE_W + TILE_ANCHOR_X;
+        drawRawStackToBuffer(ctx, strip, baseX, baseY, turnRad, swayPhase, 0);
+      }
+    }
+    // 64개 프레임 전체를 단 1번의 패스로 아웃라인 처리해 초고속 베이킹 달성
+    applyOuterOutline(ctx, atlasW, atlasH);
+  }
+
+  const variant: VariantAtlas = {
+    strip,
+    atlas,
+    portraitUrl: buildPortraitDataUrl(strip),
+  };
+  variantCache.set(key, variant);
+  return variant;
+}
+
+export function getStrollerPortraitUrl(breed: PetBreed, color: string): string | null {
+  const variant = getOrBakeVariant(breed, color);
+  return variant ? variant.portraitUrl : null;
+}
+
+// 점프 중인 레이서를 위한 재사용 오프스크린 버퍼
+let airborneBuffer: HTMLCanvasElement | null = null;
+let airborneCtx: CanvasRenderingContext2D | null = null;
+
+function getAirborneBuffer(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (!airborneBuffer && typeof document !== 'undefined') {
+    airborneBuffer = document.createElement('canvas');
+    airborneBuffer.width = TILE_W;
+    airborneBuffer.height = TILE_H;
+    airborneCtx = airborneBuffer.getContext('2d', { willReadFrequently: true });
+  }
+  return airborneBuffer && airborneCtx ? { canvas: airborneBuffer, ctx: airborneCtx } : null;
+}
+
+/**
+ * 트랙 캔버스 위에 개모차 스택을 렌더링한다.
+ * - 평상시에는 32방향 × 2프레임 프리베이킹 아틀라스에서 O(1) drawImage로 즉시 블리팅한다.
+ * - 점프 램프 체공 시에는 3D 피치 오프셋을 실시간 적용해 앞바퀴가 들리는 입체 점프를 표현한다.
+ */
+export function drawStackedStroller(
+  ctx: CanvasRenderingContext2D,
+  breed: PetBreed,
+  color: string,
+  x: number,
+  y: number,
+  turnRad: number,
+  time: number,
+  racerId: number,
+  moving: boolean,
+  lift: number,
+  liftSpeed: number,
+): boolean {
+  const variant = getOrBakeVariant(breed, color);
+  if (!variant) return false;
+
+  const drawW = TILE_W * WORLD_PER_ART_PX;
+  const drawH = TILE_H * WORLD_PER_ART_PX;
+  const destX = x - TILE_ANCHOR_X * WORLD_PER_ART_PX;
+  const destY = y - TILE_ANCHOR_Y * WORLD_PER_ART_PX;
+
+  const prevSmoothing = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+
+  if (lift > 2) {
+    const air = getAirborneBuffer();
+    if (air) {
+      air.ctx.clearRect(0, 0, TILE_W, TILE_H);
+      const pitchTilt = Math.max(-0.38, Math.min(0.42, liftSpeed / 360));
+      const sway = Math.sin(time * 14 + racerId) * 1.2;
+      drawRawStackToBuffer(
+        air.ctx,
+        variant.strip,
+        TILE_ANCHOR_X,
+        TILE_ANCHOR_Y,
+        turnRad,
+        sway,
+        pitchTilt,
+      );
+      applyOuterOutline(air.ctx, TILE_W, TILE_H);
+      ctx.drawImage(air.canvas, destX, destY, drawW, drawH);
+      ctx.imageSmoothingEnabled = prevSmoothing;
+      return true;
+    }
+  }
+
+  const twoPi = Math.PI * 2;
+  const normalized = ((turnRad % twoPi) + twoPi) % twoPi;
+  const angleIndex = Math.round((normalized / twoPi) * ANGLE_STEPS) % ANGLE_STEPS;
+  const swayFrame = moving ? Math.floor(time * 9 + racerId * 0.7) % SWAY_FRAMES : 0;
+
+  ctx.drawImage(
+    variant.atlas,
+    angleIndex * TILE_W,
+    swayFrame * TILE_H,
+    TILE_W,
+    TILE_H,
+    destX,
+    destY,
+    drawW,
+    drawH,
+  );
+
+  ctx.imageSmoothingEnabled = prevSmoothing;
+  return true;
+}
+
+function bakeHorizontalTrainCar(
+  strip: HTMLImageElement,
+  sliceW: number,
+  sliceL: number,
+  sliceCount: number,
+): { canvas: HTMLCanvasElement; anchorY: number } {
+  const padX = 3;
+  const slHScaled = Math.max(1, Math.round(sliceL * SQUASH));
+  const bw = sliceW + padX * 2;
+  const bh = Math.ceil(sliceL * SQUASH + sliceCount * SPACING) + 10;
+  const cyBase = bh - slHScaled - 3;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = bw;
+  canvas.height = bh;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    for (let z = 0; z < sliceCount; z++) {
+      const destY = Math.round(cyBase - z * SPACING);
+      ctx.drawImage(strip, z * sliceW, 0, sliceW, sliceL, padX, destY, sliceW, slHScaled);
+    }
+    applyOuterOutline(ctx, bw, bh);
+  }
+  return { canvas, anchorY: cyBase + slHScaled * 0.5 };
+}
+
+function getOrBakeTrainSprites(): BakedTrainSprites | null {
+  if (!loadedAssets) {
+    ensureStrollerAssetsLoaded();
+    return null;
+  }
+  if (bakedTrain) return bakedTrain;
+
+  const loco = bakeHorizontalTrainCar(loadedAssets.trainLoco, TRAIN_LOCO_W, TRAIN_L, TRAIN_H);
+  const coach = bakeHorizontalTrainCar(loadedAssets.trainCoach, TRAIN_COACH_W, TRAIN_L, TRAIN_H);
+  bakedTrain = {
+    loco: loco.canvas,
+    coach: coach.canvas,
+    anchorY: loco.anchorY,
+  };
+  return bakedTrain;
+}
+
+/**
+ * 3량 편성(객차 2량 + 선두 유선형 기관차 1량) Sprite-Stacked 산악 특급열차를 렌더링한다.
+ */
+export function drawStackedTrain(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  railY: number,
+  moving: boolean,
+  time: number,
+): boolean {
+  const sprites = getOrBakeTrainSprites();
+  if (!sprites) return false;
+
+  const scale = WORLD_PER_ART_PX;
+  const coachBodyW = TRAIN_COACH_W * scale;
+  const locoBodyW = TRAIN_LOCO_W * scale;
+  const overlap = 4 * scale;
+  const totalW = coachBodyW * 2 + locoBodyW - overlap * 2;
+  const startLeft = centerX - totalW * 0.5;
+
+  // 열차 하부 통합 지면 그림자
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(startLeft + 4, railY - 11, totalW + 4, 31, 10);
+  ctx.fillStyle = 'rgba(24, 38, 35, 0.38)';
+  ctx.fill();
+
+  const prevSmoothing = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+
+  const padWorld = 3 * scale;
+  const cars: Array<{ canvas: HTMLCanvasElement; bodyX: number; phase: number }> = [
+    { canvas: sprites.coach, bodyX: startLeft, phase: 0 },
+    { canvas: sprites.coach, bodyX: startLeft + coachBodyW - overlap, phase: 1.4 },
+    { canvas: sprites.loco, bodyX: startLeft + (coachBodyW - overlap) * 2, phase: 2.8 },
+  ];
+
+  for (const car of cars) {
+    // 주행 중일 때 레일 이음새를 타는 미세한 서스펜션 리듬 표현
+    const rumbleY = moving ? Math.sin(time * 26 + car.phase) * 0.45 : 0;
+    const drawW = car.canvas.width * scale;
+    const drawH = car.canvas.height * scale;
+    const destX = car.bodyX - padWorld;
+    const destY = railY - sprites.anchorY * scale + rumbleY;
+    ctx.drawImage(car.canvas, destX, destY, drawW, drawH);
+  }
+
+  ctx.imageSmoothingEnabled = prevSmoothing;
+  ctx.restore();
+  return true;
+}

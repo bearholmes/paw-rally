@@ -14,6 +14,7 @@ import {
   zoneAt,
 } from './physics';
 import { drawMinimap, drawTrack } from './renderer';
+import { ensureStrollerAssetsLoaded, subscribeStrollerAssets } from './strollerSprites';
 import type {
   CanvasSize,
   Obstacle,
@@ -33,7 +34,7 @@ const CHALLENGE_NAMES: Partial<Record<Obstacle['type'], string>> = {
   log: '움직이는 통나무',
   bridgeGate: '다리 차단기',
   crossing: '교대 차단기',
-  tramCrossing: '트램 건널목 차단봉',
+  tramCrossing: '달려오는 기차',
   truck: '공사 차량',
   roundabout: '회전 막대',
 };
@@ -66,6 +67,7 @@ export class PawRallyEngine {
     countdownLeft: 0,
     accumulator: 0,
     farthest: START,
+    tramTriggerTime: null,
   };
 
   private readonly view: ViewState = {
@@ -95,9 +97,15 @@ export class PawRallyEngine {
   private countdownDigit: string | null = null;
   private showPodium = false;
   private inspectY: number | null = null;
+  private unsubscribeSprites: (() => void) | null = null;
   private snapshot: RaceHudSnapshot;
 
   constructor(initialNames: string[] = []) {
+    ensureStrollerAssetsLoaded();
+    this.unsubscribeSprites = subscribeStrollerAssets(() => {
+      this.needsPaint = true;
+      this.emitSnapshot();
+    });
     this.setRacers(initialNames, false);
     this.snapshot = this.buildSnapshot();
   }
@@ -133,6 +141,8 @@ export class PawRallyEngine {
 
   dispose(): void {
     this.detach();
+    this.unsubscribeSprites?.();
+    this.unsubscribeSprites = null;
     this.sound.dispose();
     this.listeners.clear();
   }
@@ -230,6 +240,7 @@ export class PawRallyEngine {
     this.race.time = 0;
     this.race.accumulator = 0;
     this.race.farthest = START;
+    this.race.tramTriggerTime = null;
     this.rankTrackers = new Map(
       this.race.racers.map(racer => [racer.id, { position: null, upUntil: 0 }]),
     );
@@ -388,24 +399,32 @@ export class PawRallyEngine {
 
     if (visible && this.race.time - this.lastClick > 0.1) {
       this.lastClick = this.race.time;
-      this.sound.tone(
-        obstacle.type === 'rock' ? 160 : 290,
-        0.09,
-        Math.min(0.035, strength * 0.00009),
-      );
+      if (obstacle.type === 'tramCrossing') {
+        this.sound.tone(195, 0.14, 0.045);
+        this.sound.tone(330, 0.11, 0.032, 0.04);
+      } else {
+        this.sound.tone(
+          obstacle.type === 'rock' ? 160 : 290,
+          0.09,
+          Math.min(0.035, strength * 0.00009),
+        );
+      }
     }
 
     const challengeName = CHALLENGE_NAMES[obstacle.type];
+    const isTrainHit = obstacle.type === 'tramCrossing' && strength > 90;
     if (
       visible &&
       challengeName &&
       !this.race.arrivals.length &&
       strength > 90 &&
-      racer.vy < 90 &&
-      this.race.time - this.lastChallengeNotice > 1.1
+      (isTrainHit || racer.vy < 90) &&
+      this.race.time - this.lastChallengeNotice > (isTrainHit ? 0.65 : 1.1)
     ) {
       this.lastChallengeNotice = this.race.time;
-      this.eventMessage = `${racer.name} · ${challengeName}에 제동`;
+      this.eventMessage = isTrainHit
+        ? `${racer.name} · ${challengeName}에 충돌!`
+        : `${racer.name} · ${challengeName}에 제동`;
     }
   };
 
@@ -414,12 +433,7 @@ export class PawRallyEngine {
     while (this.race.accumulator >= STEP) {
       this.race.time += STEP;
       this.race.accumulator -= STEP;
-      const results = stepRace(
-        this.race.racers,
-        this.race.time,
-        this.race.phase,
-        this.handleImpact,
-      );
+      const results = stepRace(this.race, this.handleImpact);
       for (const result of results) {
         this.race.arrivals.push(result);
         const position = this.race.arrivals.length;
@@ -480,6 +494,7 @@ export class PawRallyEngine {
         id: racer.id,
         name: racer.name,
         pet: racer.pet,
+        breed: racer.breed,
         color: racer.color,
         position: started ? position : null,
         isLeading: started && index === 0,
@@ -499,6 +514,8 @@ export class PawRallyEngine {
         ? {
             name: championRacer.name,
             pet: championRacer.pet,
+            breed: championRacer.breed,
+            color: championRacer.color,
             time: championRacer.time,
             totalRacers: this.race.racers.length,
           }
@@ -531,7 +548,7 @@ export class PawRallyEngine {
   }
 
   private animate = (now: number): void => {
-    const delta = this.lastTick ? Math.min(0.06, (now - this.lastTick) / 1000) : 0;
+    const delta = this.lastTick ? clamp((now - this.lastTick) / 1000, 0, 0.06) : 0;
     this.lastTick = now;
 
     if (this.race.state === 'countdown') {

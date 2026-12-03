@@ -648,10 +648,17 @@ textarea[aria-invalid='true'] {
   }
 }
 
+.stroller-portrait {
+  display: block;
+  image-rendering: pixelated;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
 .podium-pet {
   display: flex;
   justify-content: center;
-  margin: 4px 0 8px;
+  margin: 2px 0 6px;
 }
 
 .podium-card h2 {
@@ -679,9 +686,9 @@ textarea[aria-invalid='true'] {
 
 .podium-runners li {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto 22px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 13px;
   text-align: left;
 }
@@ -774,7 +781,7 @@ textarea[aria-invalid='true'] {
 
 .rank-row {
   display: grid;
-  grid-template-columns: 24px 24px minmax(0, 1fr) auto;
+  grid-template-columns: 24px 28px minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
   min-height: 39px;
@@ -818,11 +825,11 @@ textarea[aria-invalid='true'] {
 }
 
 .rank-pet {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-bottom: 3px solid var(--pet-color);
+  border-bottom: 2px solid var(--pet-color);
   border-radius: 4px;
 }
 

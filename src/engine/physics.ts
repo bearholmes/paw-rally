@@ -1,3 +1,4 @@
+import { assignRacerIdentities } from './pets';
 import type {
   BarrierObstacle,
   BridgeGateObstacle,
@@ -6,6 +7,7 @@ import type {
   ImpactCallback,
   Obstacle,
   PegObstacle,
+  RaceState,
   Racer,
   RoadTruckObstacle,
   RockObstacle,
@@ -77,16 +79,6 @@ const RADIUS = 15;
 const THROAT_START = FINISH - 26;
 const THROAT_END = FINISH + 32;
 const THROAT_HALF_WIDTH = 28;
-const PALETTE = [
-  '#ffcd54',
-  '#fa8069',
-  '#65dec4',
-  '#a6a5ff',
-  '#ff9ac4',
-  '#80bdff',
-  '#caf273',
-  '#ffad67',
-] as const;
 
 export const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
@@ -289,19 +281,21 @@ function crossing(y: number, period: number): CrossingObstacle {
 
 export const TRAM_CROSSING: TramCrossingObstacle = (() => {
   const y = 3550;
-  const [left, right] = trackEdges(y);
+  const railY = y + 52;
+  const [left, right] = trackEdges(railY);
   return {
     type: 'tramCrossing',
     x: (left + right) / 2,
     left,
     right,
     y,
-    railY: y + 52,
-    period: 3.82,
+    railY,
+    period: 4.9,
     radius: 9,
-    reach: 71,
-    tramLength: 55,
+    reach: 104,
+    tramLength: 123,
     tramRadius: 18,
+    triggerY: railY - 170,
   };
 })();
 
@@ -481,7 +475,7 @@ export interface GateArm {
   open: number;
 }
 
-function barrierArms(gate: CrossingObstacle | TramCrossingObstacle, openings: number[]): GateArm[] {
+function barrierArms(gate: CrossingObstacle, openings: number[]): GateArm[] {
   return openings.map((open, index) => {
     const post = index === 0 ? gate.left - 12 : gate.right + 12;
     const closedTip = gate.x + (index === 0 ? 3 : -3);
@@ -499,8 +493,7 @@ export function crossingArms(gate: CrossingObstacle, time: number, phase: number
 }
 
 export interface TramCrossingStatus {
-  open: number;
-  arms: GateArm[];
+  warning: boolean;
   tram: { x: number; vx: number } | null;
 }
 
@@ -508,20 +501,54 @@ export function tramCrossingState(
   gate: TramCrossingObstacle,
   time: number,
   phase: number,
+  tramTriggerTime: number | null = null,
+  farthestY = START,
 ): TramCrossingStatus {
-  const elapsed = (time + phase) / gate.period;
-  const cycle = elapsed - Math.floor(elapsed);
-  const open = clamp(Math.min(cycle - 0.49, 0.96 - cycle) / 0.076, 0, 1);
-  const trainProgress = (cycle - 0.08) / 0.38;
-  const active = trainProgress >= 0 && trainProgress <= 1;
-  const west = gate.left - 182;
-  const distance = gate.right + 182 - west;
+  const halfSpan = gate.tramLength + gate.tramRadius;
+  // 대기 위치: 건널목 서쪽 신호기 바로 뒤 철길 위에서 3량 열차가 온전히 보이도록 정차 대기
+  const waitX = gate.left - 34 - halfSpan;
+  const west = -260 - halfSpan;
+  const east = WIDTH + 260 + halfSpan;
+  const speed = 530;
+  const _ = phase;
+  void _;
+
+  if (tramTriggerTime === null) {
+    // 선두가 건널목 전방에 가까워지면 경보등이 먼저 점멸하며 출발을 예고한다.
+    const approaching = time > 0 && farthestY >= gate.triggerY - 120;
+    return {
+      warning: approaching,
+      tram: { x: waitX, vx: 0 },
+    };
+  }
+
+  // 1) 선두가 기차 근처(triggerY)에 진입하는 순간 대기 위치(waitX)에서 출발해 선두 집단과 충돌!
+  const elapsed = Math.max(0, time - tramTriggerTime);
+  const firstRunDuration = (east - waitX) / speed;
+  if (elapsed < firstRunDuration) {
+    return {
+      warning: true,
+      tram: { x: waitX + speed * elapsed, vx: speed },
+    };
+  }
+
+  // 2) 첫 열차 통과 후에는 일정한 주기(gapDuration + fullRunDuration)마다 서쪽 끝 -> 동쪽 끝으로 이동!
+  const gapDuration = 1.35;
+  const fullRunDuration = (east - west) / speed;
+  const cyclePeriod = gapDuration + fullRunDuration;
+  const afterFirst = (elapsed - firstRunDuration) % cyclePeriod;
+
+  if (afterFirst < gapDuration) {
+    return {
+      warning: afterFirst >= gapDuration - 0.5,
+      tram: null,
+    };
+  }
+
+  const runTime = afterFirst - gapDuration;
   return {
-    open,
-    arms: barrierArms(gate, [open, open]),
-    tram: active
-      ? { x: west + distance * trainProgress, vx: distance / (gate.period * 0.38) }
-      : null,
+    warning: true,
+    tram: { x: west + speed * runTime, vx: speed },
   };
 }
 
@@ -541,32 +568,33 @@ export function makeRacers(
   random: () => number = Math.random,
   released = false,
 ): Racer[] {
-  const slots = names.map((_, index) => index);
-  if (released) {
-    for (let index = slots.length - 1; index > 0; index--) {
-      const other = Math.floor(random() * (index + 1));
-      [slots[index], slots[other]] = [slots[other], slots[index]];
-    }
-  }
-  const columns = Math.min(11, names.length);
+  const identities = assignRacerIdentities(names);
+  const rows = names.length <= 8 ? 1 : names.length <= 16 ? 2 : 3;
+  const columns = Math.max(1, Math.ceil(names.length / rows));
+  const rowGap = rows <= 2 ? 42 : 38;
+
   return names.map((name, id) => {
-    const slot = slots[id];
-    const row = Math.floor(slot / columns);
-    const position = slot % columns;
+    const row = Math.floor(id / columns);
+    const position = id % columns;
     const count = Math.min(columns, names.length - row * columns);
-    const spacing = Math.min(66, 392 / Math.max(1, count - 1));
-    const x = summitX + (position - (count - 1) / 2) * spacing;
-    const y = START - 39 * row;
+    const spacing = Math.min(64, 380 / Math.max(1, count - 1));
+    const stagger = rows > 1 ? (row % 2 === 0 ? -1 : 1) * Math.min(14, spacing * 0.24) : 0;
+    const x = summitX + (position - (count - 1) / 2) * spacing + stagger;
+    const y = START - rowGap * row;
+    const identity = identities[id];
+    const idleTurn = clamp(((summitX - x) / 260) * 0.24, -0.28, 0.28);
     return {
       id,
       name,
-      x: x + (released ? (random() - 0.5) * 10 : 0),
+      x: x + (released ? (random() - 0.5) * 4 : 0),
       y,
       vx: released ? (random() - 0.5) * 104 : 0,
       vy: released ? 8 + random() * 38 : 0,
       radius: RADIUS,
-      color: PALETTE[id % PALETTE.length],
-      pet: id % 2 === 0 ? 'dog' : 'cat',
+      color: identity.color,
+      pet: identity.pet,
+      breed: identity.breed,
+      heading: idleTurn,
       time: null,
       impact: -5,
       highY: y,
@@ -622,7 +650,14 @@ function collideArms(
   return impact;
 }
 
-function collideObstacle(racer: Racer, obstacle: Obstacle, time: number, phase: number): number {
+function collideObstacle(
+  racer: Racer,
+  obstacle: Obstacle,
+  time: number,
+  phase: number,
+  tramTriggerTime: number | null,
+  farthestY: number,
+): number {
   if (obstacle.type === 'peg') {
     return collide(racer, obstacle.x, obstacle.y, obstacle.radius, 0, 0, 0.39);
   }
@@ -648,14 +683,19 @@ function collideObstacle(racer: Racer, obstacle: Obstacle, time: number, phase: 
     return Math.max(impact, collideArms(racer, obstacle, crossingArms(obstacle, time, phase)));
   }
   if (obstacle.type === 'tramCrossing') {
-    const { arms, tram } = tramCrossingState(obstacle, time, phase);
-    const impact = collideArms(racer, obstacle, arms);
-    if (!tram) return impact;
+    const { tram } = tramCrossingState(obstacle, time, phase, tramTriggerTime, farthestY);
+    if (!tram) return 0;
     const closestX = clamp(racer.x, tram.x - obstacle.tramLength, tram.x + obstacle.tramLength);
-    return Math.max(
-      impact,
-      collide(racer, closestX, obstacle.railY, obstacle.tramRadius, tram.vx, 0, 0.23),
-    );
+    const impact = collide(racer, closestX, obstacle.railY, obstacle.tramRadius, tram.vx, 0, 0.46);
+    if (impact > 0) {
+      // 달리는 기차 옆면/전두부에 치였을 때 기차 진행 방향으로 강하게 튕겨나가는 운동량 전달
+      racer.vx = clamp(racer.vx + (tram.vx - racer.vx) * 0.46, -640, 640);
+      if (racer.y <= obstacle.railY) {
+        racer.vy = Math.min(racer.vy, -145);
+      }
+      return Math.max(impact, 160);
+    }
+    return 0;
   }
   if (obstacle.type === 'bridgeGate') {
     const { open, tip } = bridgeArm(obstacle, time, phase);
@@ -810,6 +850,11 @@ function advanceRacer(racer: Racer, current: number): void {
   racer.x += racer.vx * STEP;
   racer.y += racer.vy * STEP;
 
+  // 역주행 반동 시 180° 뒤집힘을 막고, 좌우 커브 조향 시 3/4 개모차 실루엣이 자연스럽게 드러나도록 보간
+  const forwardVy = Math.max(185, racer.vy);
+  const targetHeading = clamp(-Math.atan2(racer.vx * 1.38, forwardVy), -1.12, 1.12);
+  racer.heading += (targetHeading - racer.heading) * 0.14;
+
   if (racer.lift || racer.liftSpeed > 0) {
     racer.lift = Math.max(0, racer.lift + racer.liftSpeed * STEP);
     racer.liftSpeed = racer.lift ? racer.liftSpeed - 1320 * STEP : 0;
@@ -822,12 +867,8 @@ function obstacleHorizontalRange(item: Obstacle): number {
   return length + travel + 28;
 }
 
-export function stepRace(
-  racers: Racer[],
-  time: number,
-  phase: number,
-  onImpact: ImpactCallback = () => {},
-): Racer[] {
+export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): Racer[] {
+  const { racers, time, phase } = race;
   const active = racers.filter(racer => racer.time === null);
   const previousY = active.map(racer => racer.y);
   const current = fordFlow(time, phase);
@@ -836,6 +877,13 @@ export function stepRace(
     const before = racer.y;
     advanceRacer(racer, current);
     collideWalls(racer);
+
+    if (racer.y > race.farthest) {
+      race.farthest = racer.y;
+    }
+    if (race.tramTriggerTime === null && racer.y >= TRAM_CROSSING.triggerY) {
+      race.tramTriggerTime = time;
+    }
 
     if (
       racer.split?.id === 'worksite' &&
@@ -859,7 +907,14 @@ export function stepRace(
         break;
       }
       if (Math.abs(racer.y - obstacle.y) > obstacle.reach + racer.radius) continue;
-      const impact = collideObstacle(racer, obstacle, time, phase);
+      const impact = collideObstacle(
+        racer,
+        obstacle,
+        time,
+        phase,
+        race.tramTriggerTime,
+        race.farthest,
+      );
       if (impact > 45 && time - racer.impact > 0.07) {
         racer.impact = time;
         onImpact(racer, obstacle, impact);
@@ -878,7 +933,7 @@ export function stepRace(
     const racer = active[index];
     for (const obstacle of CHALLENGES) {
       if (Math.abs(racer.y - obstacle.y) <= obstacle.reach + racer.radius) {
-        collideObstacle(racer, obstacle, time, phase);
+        collideObstacle(racer, obstacle, time, phase, race.tramTriggerTime, race.farthest);
       }
     }
     collideWalls(racer);
@@ -911,7 +966,9 @@ export function stepRace(
       } else if (nearby?.type === 'crossing') {
         if (Math.abs(racer.x - nearby.x) < 30) racer.vx = (racer.x < nearby.x ? -1 : 1) * 130;
       } else if (nearby?.type === 'tramCrossing') {
-        if (tramCrossingState(nearby, time, phase).open > 0.85) racer.vx = towardCenter * 145;
+        if (!tramCrossingState(nearby, time, phase, race.tramTriggerTime, race.farthest).tram) {
+          racer.vx = towardCenter * 145;
+        }
       } else if (nearby?.type === 'bridgeGate' && racer.side < 0) {
         if (bridgeArm(nearby, time, phase).open > 0.8) racer.vx = towardCenter * 115;
       } else if (nearby) {

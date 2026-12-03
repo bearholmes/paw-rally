@@ -8,6 +8,7 @@ import {
   ROUNDABOUT,
   SPLITS,
   START,
+  TRAM_CROSSING,
   WIDTH,
   ZONES,
   bridgeArm,
@@ -27,6 +28,7 @@ import {
   tramCrossingState,
   zoneAt,
 } from './physics';
+import { drawStackedStroller, drawStackedTrain } from './strollerSprites';
 import type {
   BarrierObstacle,
   BridgeGateObstacle,
@@ -144,69 +146,117 @@ function pine(
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(size, size);
-  ellipse(ctx, 5, 4, 30, 7, '#244f493c');
-  ctx.fillStyle = '#503e35';
-  ctx.fillRect(-3, -15, 6, 18);
-  poly(
-    ctx,
-    [
-      [0, -69],
-      [18, -43],
-      [12, -43],
-      [25, -21],
-      [18, -21],
-      [30, -3],
-      [-28, -3],
-      [-17, -20],
-      [-24, -20],
-      [-10, -43],
-      [-17, -43],
-    ],
-    fill,
-  );
-  poly(
-    ctx,
-    [
-      [0, -69],
-      [18, -43],
-      [12, -43],
-      [25, -21],
-      [18, -21],
-      [30, -3],
-      [2, -4],
-      [11, -18],
-      [4, -23],
-      [9, -34],
-      [1, -42],
-    ],
-    '#153e3a38',
-  );
-  if (snowy) {
+  // 입체 투영 그림자 (우하단 방향)
+  ellipse(ctx, 9, 5, 32, 9, '#1c3f3b48');
+  ellipse(ctx, 2, 2, 14, 5, '#17363254');
+
+  // 원통형 기둥 입체 명암
+  box(ctx, -4.5, -16, 9, 19, 2, '#3d2e27');
+  box(ctx, -4.5, -16, 4.5, 18, 1.5, '#664e42');
+
+  // 3단 원뿔 레이어 (각 단의 하단 두께 그림자 -> 본체 -> 좌측 빛 -> 우측 음영)
+  const tiers: readonly [number, number, number][] = [
+    [-2, -26, 30],
+    [-20, -47, 24],
+    [-39, -71, 18],
+  ];
+  for (const [baseY, tipY, halfW] of tiers) {
+    // 단차 하단 어두운 스커트 두께
     poly(
       ctx,
       [
-        [0, -69],
-        [15, -46],
-        [6, -49],
-        [-3, -45],
-        [-12, -48],
+        [0, tipY + 4],
+        [halfW + 1, baseY + 4],
+        [0, baseY + 7],
+        [-halfW - 1, baseY + 4],
       ],
-      '#f0f9ee',
+      '#183831',
+    );
+    // 메인 솔잎 원뿔
+    poly(
+      ctx,
+      [
+        [0, tipY],
+        [halfW, baseY],
+        [halfW * 0.42, baseY + 3],
+        [0, baseY + 4],
+        [-halfW * 0.42, baseY + 3],
+        [-halfW, baseY],
+      ],
+      fill,
+    );
+    // 좌상단 태양광 하이라이트 면
+    poly(
+      ctx,
+      [
+        [0, tipY],
+        [-2, baseY + 3],
+        [-halfW * 0.48, baseY + 2],
+        [-halfW + 1.5, baseY - 0.5],
+      ],
+      '#ffffff1c',
+    );
+    // 우측 입체 음영 면
+    poly(
+      ctx,
+      [
+        [0, tipY],
+        [halfW, baseY],
+        [halfW * 0.42, baseY + 3],
+        [1, baseY + 4],
+      ],
+      '#0e2b2748',
+    );
+  }
+
+  if (snowy) {
+    // 도톰한 눈 모자 (아랫면 하늘빛 두께 + 윗면 순백 하이라이트)
+    poly(
+      ctx,
+      [
+        [0, -71],
+        [14, -49],
+        [5, -47],
+        [-3, -46],
+        [-13, -49],
+      ],
+      '#bedbe2',
     );
     poly(
       ctx,
       [
-        [-10, -42],
-        [-19, -25],
-        [-6, -29],
-        [0, -28],
-        [8, -32],
-        [16, -29],
-        [12, -42],
-        [8, -37],
-        [-2, -36],
+        [0, -71],
+        [12, -51],
+        [4, -50],
+        [-3, -48],
+        [-12, -51],
       ],
-      '#cfe7dd',
+      '#f6fcfd',
+    );
+    poly(
+      ctx,
+      [
+        [-11, -43],
+        [-19, -27],
+        [-6, -29],
+        [2, -28],
+        [14, -30],
+        [10, -42],
+        [2, -38],
+      ],
+      '#d5eaee',
+    );
+    poly(
+      ctx,
+      [
+        [-11, -43],
+        [-17, -30],
+        [-6, -31],
+        [2, -30],
+        [11, -32],
+        [8, -41],
+      ],
+      '#f4fbfb',
     );
   }
   ctx.restore();
@@ -266,66 +316,133 @@ function mountain(
 }
 
 function lodge(ctx: CanvasRenderingContext2D, x: number, y: number, side: number, i: number): void {
-  const w = 40 + salt(i * 4) * 25;
-  const h = 47 + salt(i * 4 + 1) * 48;
-  const wall = ['#b8cfd1', '#b4c7ab', '#d2b49b', '#9bb7b1'][i % 4];
-  const dark = ['#668990', '#6d8873', '#a98268', '#5d8b84'][i % 4];
+  const w = 42 + salt(i * 4) * 24;
+  const h = 46 + salt(i * 4 + 1) * 44;
+  const depthX = 13;
+  const depthY = 9;
+  const wall = ['#c4d9db', '#bfd1b6', '#dcc0a8', '#a8c4be'][i % 4];
+  const sideWall = ['#6e9097', '#738e79', '#a88167', '#618d86'][i % 4];
+  const roofTop = ['#4d727c', '#536f5d', '#865848', '#446864'][i % 4];
+  const roofEdge = ['#324d55', '#374c3f', '#5d3b30', '#2c4744'][i % 4];
   let drawX = x;
   if (side < 0) drawX -= w / 2;
+
+  // 지면 입체 투영 그림자
   poly(
     ctx,
     [
-      [drawX + 5, y + 7],
-      [drawX + w + 20, y + 7],
-      [drawX + w + 27, y - 12],
-      [drawX + 11, y - 17],
+      [drawX + 4, y + 6],
+      [drawX + w + depthX + 12, y + 6],
+      [drawX + w + depthX + 18, y - depthY - 4],
+      [drawX + 12, y - depthY - 6],
     ],
-    '#30545255',
+    '#24423f58',
   );
+
+  // 석재 기단(Foundation plinth)
+  ctx.fillStyle = '#4f5d5a';
+  ctx.fillRect(drawX - 1, y - 6, w + 2, 7);
+  poly(
+    ctx,
+    [
+      [drawX + w, y - 6],
+      [drawX + w + depthX, y - 6 - depthY],
+      [drawX + w + depthX, y + 1 - depthY],
+      [drawX + w, y + 1],
+    ],
+    '#394543',
+  );
+
+  // 정면 벽 & 우측 깊이 벽
   ctx.fillStyle = wall;
-  ctx.fillRect(drawX, y - h, w, h);
+  ctx.fillRect(drawX, y - h, w, h - 5);
   poly(
     ctx,
     [
       [drawX + w, y - h],
-      [drawX + w + 10, y - h - 7],
-      [drawX + w + 10, y - 9],
-      [drawX + w, y],
+      [drawX + w + depthX, y - h - depthY],
+      [drawX + w + depthX, y - 5 - depthY],
+      [drawX + w, y - 5],
     ],
-    dark,
+    sideWall,
+  );
+  // 처마 바로 아래 벽면 그림자
+  ctx.fillStyle = '#1e35382e';
+  ctx.fillRect(drawX, y - h, w, 5);
+
+  // 입체 굴뚝
+  const chimX = drawX + w * 0.68;
+  box(ctx, chimX, y - h - 19, 8, 12, 1, sideWall);
+  box(ctx, chimX, y - h - 19, 5, 12, 1, wall);
+  box(ctx, chimX - 1, y - h - 20, 10, 3, 1, roofEdge);
+
+  // 두께감이 살아있는 2.5D 경사 지붕 (처마 아랫면 두께 + 윗면 지붕)
+  poly(
+    ctx,
+    [
+      [drawX - 4, y - h + 3],
+      [drawX + depthX - 1, y - h - depthY - 9],
+      [drawX + w + depthX + 4, y - h - depthY - 9],
+      [drawX + w + 4, y - h + 3],
+    ],
+    roofEdge,
   );
   poly(
     ctx,
     [
-      [drawX - 3, y - h],
-      [drawX + 8, y - h - 10],
-      [drawX + w + 14, y - h - 10],
+      [drawX - 4, y - h],
+      [drawX + depthX - 1, y - h - depthY - 11],
+      [drawX + w + depthX + 4, y - h - depthY - 11],
       [drawX + w + 4, y - h],
     ],
-    '#466972',
+    roofTop,
   );
-  for (let row = y - h + 10; row < y - 6; row += 16) {
-    for (let col = drawX + 7; col < drawX + w - 7; col += 14) {
-      ctx.fillStyle = salt(col + row) > 0.71 ? '#f5db91' : '#547c80';
+  line(
+    ctx,
+    [
+      [drawX - 3, y - h],
+      [drawX + w + 3, y - h],
+    ],
+    '#e5f0ee66',
+    1.5,
+  );
+
+  // 깊이감 있는 창틀 + 유리 하이라이트
+  for (let row = y - h + 10; row < y - 10; row += 16) {
+    for (let col = drawX + 7; col < drawX + w - 9; col += 14) {
+      const lit = salt(col + row) > 0.68;
+      ctx.fillStyle = '#364f53';
+      ctx.fillRect(col - 1, row - 1, 9, 11);
+      ctx.fillStyle = lit ? '#fae094' : '#588287';
       ctx.fillRect(col, row, 7, 9);
+      ctx.fillStyle = lit ? '#fff6d1' : '#8cb5b8';
+      ctx.fillRect(col, row, 7, 2);
     }
   }
 }
 
 function paintSky(ctx: CanvasRenderingContext2D): void {
   const sky = ctx.createLinearGradient(0, -120, 0, 230);
-  sky.addColorStop(0, '#7db8bb');
-  sky.addColorStop(0.88, '#d5eae1');
-  sky.addColorStop(1, '#87aaa0');
+  sky.addColorStop(0, '#74b2b7');
+  sky.addColorStop(0.84, '#d7ece4');
+  sky.addColorStop(1, '#89aca2');
   ctx.fillStyle = sky;
   ctx.fillRect(0, -160, WIDTH, 400);
-  dot(ctx, 736, 9, 46, '#f9f3d6');
-  mountain(ctx, -110, 205, 360, 243, '#83a9b4', '#658f9e', '#e3f2ee');
-  mountain(ctx, 148, 213, 375, 206, '#9dbfc3', '#7aabad', '#edf6ed');
-  mountain(ctx, 378, 202, 394, 252, '#85a8aa', '#6d9399', '#e6f4ed');
-  mountain(ctx, -110, 251, 300, 177, '#6f989c', '#537f88', '#dfefe9');
-  mountain(ctx, 629, 235, 280, 183, '#85a9b2', '#6d9399', '#e6f4ed');
-  mountain(ctx, 760, 231, 423, 247, '#7b9faa', '#577d91', '#e8f3f1');
+  dot(ctx, 736, 9, 68, '#fcf7df38');
+  dot(ctx, 736, 9, 46, '#faf4d8');
+  mountain(ctx, -110, 205, 360, 243, '#83a9b4', '#608a99', '#e6f5f1');
+  mountain(ctx, 148, 213, 375, 206, '#9dbfc3', '#75a6a9', '#eff8f0');
+  mountain(ctx, 378, 202, 394, 252, '#85a8aa', '#668d94', '#eaf7f0');
+  mountain(ctx, -110, 251, 300, 177, '#6f989c', '#4e7982', '#e2f2ec');
+  mountain(ctx, 629, 235, 280, 183, '#85a9b2', '#668d94', '#e8f6f0');
+  mountain(ctx, 760, 231, 423, 247, '#7b9faa', '#52778b', '#ecf6f4');
+  // 산맥 하단 원근 안개층으로 원경과 슬로프 정상 분리
+  const mist = ctx.createLinearGradient(0, 145, 0, 255);
+  mist.addColorStop(0, '#e6f4f000');
+  mist.addColorStop(0.65, '#dceee96b');
+  mist.addColorStop(1, '#93b5c000');
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, 145, WIDTH, 110);
 }
 
 function paintLandscape(ctx: CanvasRenderingContext2D, low: number, high: number): void {
@@ -343,16 +460,30 @@ function paintLandscape(ctx: CanvasRenderingContext2D, low: number, high: number
     for (const side of [-1, 1]) {
       const edge = side < 0 ? left : right;
       const offset = 18 + 9 * salt(i + side);
+      const reach = 88 + salt(i) * 56;
+      // 등고선 단차의 어두운 하단 비탈 두께 면
+      poly(
+        ctx,
+        [
+          [edge, y - 58],
+          [edge + side * offset, y - 28],
+          [edge + side * reach, y + 16],
+          [edge + side * 49, y + 48],
+          [edge, y + 71],
+        ],
+        ['#698fa388', '#455f5288', '#50666085'][zone],
+      );
+      // 등고선 상단 밝은 둔턱 면
       poly(
         ctx,
         [
           [edge, y - 69],
           [edge + side * offset, y - 38],
-          [edge + side * (85 + salt(i) * 55), y + 5],
+          [edge + side * reach, y + 5],
           [edge + side * 47, y + 36],
           [edge, y + 61],
         ],
-        ['#c2dce3', '#89a485', '#a4ada0'][zone],
+        ['#c6e1e8', '#8da888', '#a8b2a4'][zone],
       );
       poly(
         ctx,
@@ -398,15 +529,21 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
   const left = courseSide(begin, end, 0);
   const right = courseSide(begin, end, 1);
   ctx.save();
+  // 슬로프 외곽 제방(Embankment) 3단 입체 경사면 & 그림자
   poly(
     ctx,
-    courseSide(begin, end, 0, -23).concat(courseSide(begin, end, 1, 23).reverse()),
-    '#46626957',
+    courseSide(begin, end, 0, -28).concat(courseSide(begin, end, 1, 28).reverse()),
+    '#2f4b505c',
+  );
+  poly(
+    ctx,
+    courseSide(begin, end, 0, -18).concat(courseSide(begin, end, 1, 18).reverse()),
+    '#5e7b7b88',
   );
   poly(
     ctx,
     courseSide(begin, end, 0, -11).concat(courseSide(begin, end, 1, 11).reverse()),
-    '#c1d2cd',
+    '#c6d7d2',
   );
   ctx.beginPath();
   ctx.moveTo(left[0][0], left[0][1]);
@@ -502,22 +639,53 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
       );
     }
   }
+  // 트랙 양쪽 벽 안쪽으로 드리워지는 부드러운 내측 입체 음영(Inner rim AO)
+  line(ctx, courseSide(begin, end, 0, 5), '#36585c29', 10);
+  line(ctx, courseSide(begin, end, 1, -5), '#36585c22', 10);
   ctx.restore();
 
+  // 3개 구간별 2.5D 입체 가드레일·설벽·연석 및 포스트 기둥
   for (let zone = 0; zone < ZONES.length; zone++) {
     const from = Math.max(begin, ZONES[zone].at);
     const to = Math.min(end, ZONES[zone + 1]?.at ?? FINISH + 245);
     if (from >= to) continue;
     for (const side of [0, 1] as const) {
-      line(
-        ctx,
-        courseSide(from, to, side),
-        ['#fbffff', '#b6b49a', '#e6e6d5'][zone],
-        [7, 5, 4][zone],
-      );
-      if (zone === 2) {
-        const outside = side === 0 ? -9 : 9;
-        line(ctx, courseSide(from, to, side, outside), '#a5aea7', 8);
+      const dir = side === 0 ? -1 : 1;
+      if (zone === 0) {
+        // 설산: 도톰한 3톤 입체 설벽(Snowbank) + 슬라럼 안전 포스트 캡
+        line(ctx, courseSide(from, to, side, dir * 4), '#6c95a694', 12);
+        line(ctx, courseSide(from, to, side, dir * 2), '#cbe2ea', 9);
+        line(ctx, courseSide(from, to, side, 0), '#ffffff', 5.5);
+        for (let py = Math.ceil(from / 68) * 68; py < to - 8; py += 68) {
+          const px = trackEdges(py)[side] + dir * 2;
+          const capCol = Math.floor(py / 68) % 2 === 0 ? '#d8614c' : '#417ca8';
+          dot(ctx, px + 1.5, py + 2, 4.2, '#4f738288');
+          box(ctx, px - 3, py - 5, 6, 7, 2, capCol);
+          dot(ctx, px - 0.8, py - 3.5, 1.4, '#fff6eb99');
+        }
+      } else if (zone === 1) {
+        // 숲길: 수직 목재 두께가 살아있는 통나무 난간 + 말뚝 기둥
+        line(ctx, courseSide(from, to, side, dir * 2.5), '#4e3f2f', 10);
+        line(ctx, courseSide(from, to, side, 0), '#9b7950', 6.5);
+        line(ctx, courseSide(from, to, side, -dir * 1), '#cfa978', 2.2);
+        for (let py = Math.ceil(from / 52) * 52; py < to - 8; py += 52) {
+          const px = trackEdges(py)[side] + dir * 1.5;
+          ellipse(ctx, px + 2, py + 3, 5, 3, '#2b3d3255');
+          box(ctx, px - 3.5, py - 6, 7, 9, 2, '#5c4632');
+          ellipse(ctx, px, py - 5, 3.2, 2.1, '#c8a271');
+        }
+      } else {
+        // 도심: 바깥 보도블록 단차 + 입체 화강암 연석(수직 암부 + 밝은 상단 면) + 볼라드
+        line(ctx, courseSide(from, to, side, dir * 10), '#97a29b', 11);
+        line(ctx, courseSide(from, to, side, dir * 2), '#525f5a', 8.5);
+        line(ctx, courseSide(from, to, side, 0), '#ecebe0', 4.8);
+        for (let py = Math.ceil(from / 64) * 64; py < to - 8; py += 64) {
+          if (py >= FUNNEL_START) break;
+          const px = trackEdges(py)[side] + dir * 8;
+          ellipse(ctx, px + 2, py + 2.5, 4.2, 2.5, '#2b3d3855');
+          box(ctx, px - 2.8, py - 7, 5.6, 9, 2, '#3d4d48');
+          dot(ctx, px, py - 6, 2.2, '#e8d89c');
+        }
       }
     }
   }
@@ -658,24 +826,64 @@ function drawRavine(
   const bridge = (y: number): [number, number] => laneEdges(split, y, -1);
   const dirt = (y: number): [number, number] => laneEdges(split, y, 1);
   const river = (y: number): [number, number] => splitEdges(split, y);
+
   fillSpan(ctx, start, end, dirt, '#b3a583');
-  fillSpan(ctx, start, end, river, '#416f78');
+  // 협곡 암벽 수직 절벽 단차 (강물이 아래쪽 깊은 골짜기에 흐르는 입체 고도차 표현)
+  fillSpan(ctx, start, end, river, '#4b4539');
   fillSpan(
     ctx,
     start,
     end,
     y => {
       const [l, r] = river(y);
-      const inset = (r - l) * 0.09;
+      const bank = Math.min(10, (r - l) * 0.14);
+      return [l + bank, r - bank];
+    },
+    '#39656e',
+  );
+  fillSpan(
+    ctx,
+    start,
+    end,
+    y => {
+      const [l, r] = river(y);
+      const inset = Math.min(18, (r - l) * 0.22);
       return [l + inset, r - inset];
     },
     '#78aeb6',
   );
-  fillSpan(ctx, start, end, bridge, '#ae8a5c');
+  const [cliffLeft, cliffRight] = spanPoints(start, end, river);
+  line(ctx, cliffLeft, '#6d624f', 3.5);
+  line(ctx, cliffRight, '#8c8067', 3.5);
+
+  // 강물 위로 떨어지는 깊은 나무다리 그림자 & 하부 목재 거더 두께
+  fillSpan(
+    ctx,
+    start,
+    end,
+    y => {
+      const [l, r] = bridge(y);
+      return [l + 7, r + 11];
+    },
+    '#1c3c425e',
+  );
+  fillSpan(
+    ctx,
+    start,
+    end,
+    y => {
+      const [l, r] = bridge(y);
+      return [l - 1, r + 4];
+    },
+    '#664d34',
+  );
+  fillSpan(ctx, start, end, bridge, '#b58f60');
+
   const [railLeft, railRight] = spanPoints(start, end, bridge);
   for (const rail of [railLeft, railRight]) {
-    line(ctx, rail, '#544f3c', 6);
-    line(ctx, rail, '#d5b57c', 2.1);
+    line(ctx, rail, '#493b2a', 8);
+    line(ctx, rail, '#9e7a4e', 4.5);
+    line(ctx, rail, '#e0c28b', 1.8);
   }
   for (let y = split.from + 17; y < split.to - 10; y += 16) {
     if (y < start - 15 || y > end + 15) continue;
@@ -683,18 +891,30 @@ function drawRavine(
     line(
       ctx,
       [
-        [l + 4, y],
-        [r - 4, y],
+        [l + 5, y],
+        [r - 5, y],
       ],
-      '#735e476c',
-      1.5,
+      '#6d553c78',
+      1.6,
+    );
+    line(
+      ctx,
+      [
+        [l + 5, y + 1.5],
+        [r - 5, y + 1.5],
+      ],
+      '#d9ba8652',
+      1.1,
     );
     if (y % 3 === 0) {
-      for (const x of [l, r]) box(ctx, x - 3, y - 6, 6, 12, 2, '#61523d');
+      for (const x of [l, r]) {
+        box(ctx, x - 4, y - 7, 8, 13, 2, '#4a3b2a');
+        box(ctx, x - 3, y - 8, 6, 4, 1.5, '#dfb980');
+      }
     }
     const [shoreA, shoreB] = river(y);
-    const wave = (shoreB - shoreA) * 0.16;
-    const center = shoreA + (shoreB - shoreA) * (0.29 + 0.37 * salt(y));
+    const wave = (shoreB - shoreA) * 0.14;
+    const center = shoreA + (shoreB - shoreA) * (0.31 + 0.34 * salt(y));
     if (wave > 6) {
       line(
         ctx,
@@ -703,13 +923,13 @@ function drawRavine(
           [center, y + 2],
           [center + wave, y],
         ],
-        '#cae2dd92',
+        '#d6ece89c',
         1.9,
       );
     }
     const [near, far] = dirt(y);
     const x = near + (far - near) * (0.2 + 0.65 * salt(y + 67));
-    ellipse(ctx, x, y, 2.5 + salt(y + 1) * 3, 1.9, '#7d775f4f');
+    ellipse(ctx, x, y, 2.5 + salt(y + 1) * 3, 1.9, '#7d775f59');
   }
 }
 
@@ -723,7 +943,19 @@ function drawWorksite(
   const rampRoad = (y: number): [number, number] => laneEdges(split, y, 1);
   const work = (y: number): [number, number] => splitEdges(split, y);
   fillSpan(ctx, start, end, sideRoad, '#cfc2a8');
-  fillSpan(ctx, start, end, work, '#807d68');
+  // 중앙 공사 구역 입체 굴착 단차
+  fillSpan(ctx, start, end, work, '#5c5a4b');
+  fillSpan(
+    ctx,
+    start,
+    end,
+    y => {
+      const [l, r] = work(y);
+      const inset = Math.min(6, (r - l) * 0.1);
+      return [l + inset, r - inset];
+    },
+    '#827f69',
+  );
   fillSpan(ctx, start, end, rampRoad, '#99a7a4');
   for (let y = split.from + 14; y < split.to - 10; y += 16) {
     if (y < start - 15 || y > end + 15) continue;
@@ -752,15 +984,20 @@ function drawWorksite(
       const [insideA, insideB] = work(y);
       if (insideB - insideA > 42) {
         const center = (insideA + insideB) / 2;
-        box(ctx, center - 18, y - 7, 36, 15, 3, '#4c5952');
-        box(ctx, center - 15, y - 9, 28, 13, 3, '#a49e84');
+        // 입체 자재 팔레트/콘크리트 블록 더미 (그림자 + 옆면 두께 + 윗면)
+        box(ctx, center - 17, y - 4, 38, 16, 3, '#2d38335c');
+        box(ctx, center - 18, y - 6, 36, 15, 3, '#46524b');
+        box(ctx, center - 16, y - 11, 31, 13, 3, '#b8b094');
+        box(ctx, center - 12, y - 15, 22, 8, 2, '#d1c8aa');
       }
     }
   }
-  if (end >= split.ramp - 50 && start <= split.ditchTo) {
-    fillSpan(ctx, split.ditchFrom, split.ditchTo, rampRoad, '#4a6e73');
-    fillSpan(ctx, split.ditchFrom + 7, split.ditchTo - 6, rampRoad, '#67939a');
-    for (let y = split.ditchFrom + 11; y < split.ditchTo - 6; y += 12) {
+  if (end >= split.ramp - 54 && start <= split.ditchTo + 8) {
+    // 움푹 파인 물웅덩이 트렌치 (상단 수직 내벽 암부 단차 + 깊은 수면)
+    fillSpan(ctx, split.ditchFrom - 2, split.ditchTo + 2, rampRoad, '#35484b');
+    fillSpan(ctx, split.ditchFrom + 7, split.ditchTo, rampRoad, '#496f75');
+    fillSpan(ctx, split.ditchFrom + 12, split.ditchTo - 5, rampRoad, '#69979e');
+    for (let y = split.ditchFrom + 15; y < split.ditchTo - 6; y += 12) {
       const [l, r] = rampRoad(y);
       line(
         ctx,
@@ -769,47 +1006,82 @@ function drawWorksite(
           [l + (r - l) * 0.52, y + 3],
           [r - 5, y],
         ],
-        '#93bbbd7d',
+        '#a2ccce88',
         2,
       );
     }
-    fillSpan(ctx, split.ramp - 47, split.ramp, rampRoad, '#716a59');
-    fillSpan(
-      ctx,
-      split.ramp - 43,
-      split.ramp - 4,
-      y => {
-        const [l, r] = rampRoad(y);
-        return [l + 4, r - 5];
-      },
-      '#cfb47c',
-    );
+
+    // 3D 쐐기형 점프 램프 (하단 직하방 드롭섀도 -> 수직 단면 벽 -> 고도 그라데이션 상판)
+    fillSpan(ctx, split.ramp, split.ramp + 13, rampRoad, '#22333266');
+    fillSpan(ctx, split.ramp - 1, split.ramp + 6, rampRoad, '#433e34');
+    fillSpan(ctx, split.ramp - 49, split.ramp, rampRoad, '#6b6352');
+
+    const rampGrad = ctx.createLinearGradient(0, split.ramp - 46, 0, split.ramp);
+    rampGrad.addColorStop(0, '#a8966c');
+    rampGrad.addColorStop(0.7, '#d4ba82');
+    rampGrad.addColorStop(1, '#ecd399');
+    const [rampLeftPts, rampRightPts] = spanPoints(split.ramp - 45, split.ramp - 2, y => {
+      const [l, r] = rampRoad(y);
+      return [l + 4, r - 4];
+    });
+    ctx.fillStyle = rampGrad;
+    ctx.beginPath();
+    ctx.moveTo(rampLeftPts[0][0], rampLeftPts[0][1]);
+    for (const pt of rampLeftPts.slice(1).concat(rampRightPts.reverse())) {
+      ctx.lineTo(pt[0], pt[1]);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // 점프대 끝단 경계 립 & 부스트 화살표
     const [l, r] = rampRoad(split.ramp);
     line(
       ctx,
       [
-        [l, split.ramp],
-        [r, split.ramp],
+        [l + 1, split.ramp],
+        [r - 1, split.ramp],
       ],
-      '#3f4f4d',
-      5,
+      '#2d3b39',
+      6,
+    );
+    line(
+      ctx,
+      [
+        [l + 3, split.ramp - 1.5],
+        [r - 3, split.ramp - 1.5],
+      ],
+      '#f6d86b',
+      2.6,
     );
     for (const ratio of [0.24, 0.51, 0.77]) {
       const x = l + (r - l) * ratio;
       line(
         ctx,
         [
+          [x - 7, split.ramp - 21],
+          [x, split.ramp - 29],
+          [x + 7, split.ramp - 21],
+        ],
+        '#7d663c88',
+        4,
+      );
+      line(
+        ctx,
+        [
           [x - 7, split.ramp - 23],
-          [x, split.ramp - 30],
+          [x, split.ramp - 31],
           [x + 7, split.ramp - 23],
         ],
-        '#fff1c5',
+        '#fff6d1',
         3,
       );
     }
   }
   const [fenceA, fenceB] = spanPoints(start, end, work);
-  for (const edge of [fenceA, fenceB]) line(ctx, edge, '#dfd6b2', 3.3);
+  for (const edge of [fenceA, fenceB]) {
+    line(ctx, edge, '#514d3f', 6);
+    line(ctx, edge, '#e3dab6', 3);
+  }
 }
 
 function drawSplits(ctx: CanvasRenderingContext2D, low: number, high: number): void {
@@ -843,24 +1115,56 @@ function drawStart(ctx: CanvasRenderingContext2D, open: boolean): void {
   const [left, right] = trackEdges(START);
   const center = (left + right) / 2;
   const signY = 96;
+
+  // 슬로프 바닥에 길게 드리워지는 출발 아치 입체 투영 그림자
   for (const x of [left + 5, right - 5]) {
     line(
       ctx,
       [
-        [x, 168],
+        [x + 3, 168],
+        [x + 18, 179],
+      ],
+      '#284d523a',
+      14,
+    );
+  }
+  box(ctx, left - 2, 170, right - left + 22, 10, 5, '#2b4f5228');
+
+  for (const x of [left + 5, right - 5]) {
+    // 기둥 베이스 받침대(Plinth)
+    ellipse(ctx, x + 2, 170, 12, 5.5, '#22444066');
+    box(ctx, x - 9, 160, 18, 11, 3, '#1e3d38');
+    box(ctx, x - 8, 158, 16, 4, 2, '#628c80');
+
+    // 원통형 입체 기둥
+    line(
+      ctx,
+      [
+        [x, 164],
         [x, signY - 11],
       ],
-      '#264e48',
-      12,
+      '#1e3f3a',
+      13,
     );
     line(
       ctx,
       [
-        [x - 2, 164],
-        [x - 2, signY - 6],
+        [x - 2.2, 162],
+        [x - 2.2, signY - 6],
       ],
       '#cfe5d5',
-      3,
+      3.2,
+    );
+    poly(
+      ctx,
+      [
+        [x - 9, 93],
+        [x + 27, 85],
+        [x + 19, 99],
+        [x + 24, 112],
+        [x - 9, 115],
+      ],
+      '#a84836',
     );
     poly(
       ctx,
@@ -874,32 +1178,76 @@ function drawStart(ctx: CanvasRenderingContext2D, open: boolean): void {
       '#ef8066',
     );
   }
+
+  // 상단 아치 보드 (하단 3D 두께 베벨 -> 메인 보드 -> 상단 림 하이라이트)
+  box(ctx, left - 10, signY - 11, right - left + 20, 46, 8, '#19312b');
   box(ctx, left - 10, signY - 17, right - left + 20, 45, 7, '#2f534b');
   box(ctx, left - 7, signY - 15, right - left + 14, 37, 6, '#274637');
   box(ctx, left + 3, signY - 11, right - left - 6, 29, 4, '#3b6050');
+  line(
+    ctx,
+    [
+      [left - 5, signY - 15],
+      [right + 5, signY - 15],
+    ],
+    '#8ab5a06e',
+    1.8,
+  );
   letter(ctx, 'S U M M I T   S T A R T', center, signY + 4, '#eff9d8', 17, 900);
+
   line(
     ctx,
     [
       [left, 174],
       [right, 174],
     ],
-    '#f0f6ed',
-    5,
+    '#d0e3df',
+    6,
+  );
+  line(
+    ctx,
+    [
+      [left, 173],
+      [right, 173],
+    ],
+    '#f6fbf8',
+    3,
   );
   checker(ctx, START + 23, 18);
   if (!open) {
+    // 입체 출발 게이트 바 & 포스트
+    line(
+      ctx,
+      [
+        [left + 18, START + 29],
+        [right - 18, START + 29],
+      ],
+      '#2849494a',
+      6,
+    );
     line(
       ctx,
       [
         [left + 18, START + 25],
         [right - 18, START + 25],
       ],
-      '#ed8168',
-      5,
+      '#b84735',
+      6.5,
     );
-    dot(ctx, left + 15, START + 25, 7, '#d45649');
-    dot(ctx, right - 15, START + 25, 7, '#d45649');
+    line(
+      ctx,
+      [
+        [left + 18, START + 23.8],
+        [right - 18, START + 23.8],
+      ],
+      '#f58e76',
+      3.5,
+    );
+    for (const gx of [left + 15, right - 15]) {
+      box(ctx, gx - 6, START + 19, 12, 13, 4, '#8f3328');
+      dot(ctx, gx, START + 22, 6.5, '#df5c4d');
+      dot(ctx, gx - 1.8, START + 20.5, 2, '#ffd0c2');
+    }
   }
   for (const x of [center - 134, center, center + 134]) {
     line(
@@ -928,9 +1276,12 @@ function drawStart(ctx: CanvasRenderingContext2D, open: boolean): void {
 function drawFinish(ctx: CanvasRenderingContext2D): void {
   for (const side of [0, 1] as const) {
     const direction = side ? 1 : -1;
+    const guardrailShadow = courseSide(FUNNEL_START, FINISH + 27, side, direction * 10);
     const guardrail = courseSide(FUNNEL_START, FINISH + 27, side, direction * 7);
-    line(ctx, guardrail, '#254946', 19);
-    line(ctx, guardrail, '#e2b965', 12);
+    line(ctx, guardrailShadow, '#18333080', 21);
+    line(ctx, guardrail, '#234643', 19);
+    line(ctx, guardrail, '#cfa34e', 13);
+    line(ctx, courseSide(FUNNEL_START, FINISH + 27, side, direction * 5.5), '#f5d27d', 5);
     const edgeAt = (y: number): number => trackEdges(y)[side] + direction * 7;
     for (let y = FUNNEL_START + 12; y + 12 < FINISH; y += 33) {
       line(
@@ -939,7 +1290,7 @@ function drawFinish(ctx: CanvasRenderingContext2D): void {
           [edgeAt(y), y],
           [edgeAt(y + 12), y + 12],
         ],
-        '#f9e0a0',
+        '#fff0bd',
         3,
       );
     }
@@ -959,22 +1310,37 @@ function drawFinish(ctx: CanvasRenderingContext2D): void {
   }
 
   const [left, right] = trackEdges(FINISH);
+  checker(ctx, FINISH, 16, 7);
+  // 결승 아치 지면 투영 그림자
+  box(ctx, center - 49, FINISH + 12, 108, 10, 5, '#1d363242');
   for (const x of [left - 10, right + 10]) {
+    ellipse(ctx, x + 2, FINISH + 25, 8, 4, '#1b353066');
+    box(ctx, x - 6, FINISH + 17, 12, 9, 2.5, '#1b3631');
     line(
       ctx,
       [
-        [x, FINISH + 24],
-        [x, FINISH - 35],
+        [x, FINISH + 22],
+        [x, FINISH - 36],
       ],
-      '#24463f',
-      8,
+      '#20403a',
+      9,
     );
-    dot(ctx, x, FINISH + 20, 3, '#f0f8ba');
+    line(
+      ctx,
+      [
+        [x - 1.8, FINISH + 20],
+        [x - 1.8, FINISH - 34],
+      ],
+      '#7ba89b',
+      2.2,
+    );
+    dot(ctx, x, FINISH + 19, 3, '#f0f8ba');
   }
+  // 결승 현수막 하단 3D 두께 베벨 + 상판
+  box(ctx, center - 53, FINISH - 46, 106, 28, 5, '#142926');
   box(ctx, center - 53, FINISH - 51, 106, 28, 5, '#203c39');
   box(ctx, center - 49, FINISH - 48, 98, 20, 4, '#dcf676');
   letter(ctx, 'FINISH', center, FINISH - 38, '#233a24', 14, 900);
-  checker(ctx, FINISH, 16, 7);
 }
 
 function drawZone(ctx: CanvasRenderingContext2D, index: number): void {
@@ -990,25 +1356,49 @@ function drawZone(ctx: CanvasRenderingContext2D, index: number): void {
     '#597f7380',
     2,
   );
-  box(ctx, center - 58, y - 12, 116, 23, 5, '#2b544cdf');
+  box(ctx, center - 58, y - 9, 116, 23, 5, '#18332e88');
+  box(ctx, center - 58, y - 12, 116, 23, 5, '#2b544ce8');
   letter(ctx, ZONES[index].name, center, y, '#f2f7e7', 13);
 }
 
 function drawPost(ctx: CanvasRenderingContext2D, item: PegObstacle, zone: number): void {
   const { x, y, radius, color } = item;
-  ellipse(ctx, x + 4, y + 5, radius + 4, radius * 0.7, '#314d543b');
+  ellipse(ctx, x + 5, y + 5, radius + 5, radius * 0.72, '#2843494a');
   if (zone === 0) {
-    ellipse(ctx, x, y + 1, radius, radius * 0.5, '#a6c6cb');
+    // 설산 기문: 입체 눈 둔덕 베이스 + 원통 폴대 + 2톤 휘날리는 기문 깃발
+    ellipse(ctx, x, y + 2, radius + 1, radius * 0.58, '#8eb3bd');
+    ellipse(ctx, x, y, radius, radius * 0.5, '#e8f6f8');
     line(
       ctx,
       [
-        [x, y + 2],
-        [x - 4, y - 37],
+        [x, y + 1],
+        [x - 4, y - 38],
       ],
-      '#526872',
-      3,
+      '#3c525c',
+      3.8,
+    );
+    line(
+      ctx,
+      [
+        [x - 0.9, y],
+        [x - 4.9, y - 38],
+      ],
+      '#adc7d1',
+      1.3,
     );
     const fill = FLAG_COLORS[color];
+    const shade = color === 'coral' ? '#9e3b2b' : '#265378';
+    poly(
+      ctx,
+      [
+        [x - 4, y - 36],
+        [x + 25, y - 33],
+        [x + 16, y - 26],
+        [x + 24, y - 18],
+        [x - 2, y - 21],
+      ],
+      shade,
+    );
     poly(
       ctx,
       [
@@ -1023,51 +1413,98 @@ function drawPost(ctx: CanvasRenderingContext2D, item: PegObstacle, zone: number
     line(
       ctx,
       [
-        [x, y - 35],
+        [x - 1, y - 35],
         [x + 17, y - 33],
       ],
-      '#fff7e193',
-      1.3,
+      '#fff7e1a8',
+      1.5,
     );
     return;
   }
   if (zone === 1) {
-    ellipse(ctx, x, y + 2, radius, radius * 0.78, '#745d46');
-    ellipse(ctx, x, y - 3, radius, radius * 0.72, '#ba9769');
-    ellipse(ctx, x - 1, y - 3, radius * 0.62, radius * 0.43, '#9b7851');
-    ellipse(ctx, x - 1, y - 3, radius * 0.49, radius * 0.31, '#c6a474');
+    // 숲길 나무 그루터기: 수직 나무껍질 원통 두께 + 뿌리 돌기 + 상단 나이테 절단면
+    const h = 9;
+    poly(
+      ctx,
+      [
+        [x - radius - 2, y + 3],
+        [x - radius, y - h],
+        [x + radius, y - h],
+        [x + radius + 2, y + 3],
+      ],
+      '#59432f',
+    );
+    ellipse(ctx, x, y + 3, radius + 1.5, radius * 0.72, '#59432f');
+    poly(
+      ctx,
+      [
+        [x - radius, y + 2],
+        [x - radius, y - h],
+        [x - 1, y - h],
+        [x - 1, y + 3],
+      ],
+      '#75593f',
+    );
+    ellipse(ctx, x, y - h, radius, radius * 0.68, '#cfa874');
+    ellipse(ctx, x - 0.5, y - h, radius * 0.66, radius * 0.44, '#a67f54');
+    ellipse(ctx, x - 0.5, y - h, radius * 0.42, radius * 0.27, '#d5b282');
     return;
   }
-  box(ctx, x - radius, y - 5, radius * 2, 11, 2, '#4b5751');
+  // 도심 라바콘: 두께 있는 고무 베이스 + 좌우 명암이 분리된 입체 원뿔 + 반사띠
+  box(ctx, x - radius - 1, y - 2, (radius + 1) * 2, 9, 2.5, '#343e3a');
+  box(ctx, x - radius - 1, y - 5, (radius + 1) * 2, 8, 2.5, '#54625b');
   poly(
     ctx,
     [
-      [x - radius + 2, y],
-      [x - 3, y - 22],
-      [x + 3, y - 22],
-      [x + radius - 2, y],
+      [x - radius + 2, y - 1],
+      [x - 3, y - 24],
+      [x + 3, y - 24],
+      [x + radius - 2, y - 1],
     ],
-    '#d68153',
+    '#df8452',
   );
   poly(
     ctx,
     [
-      [x - 4, y - 12],
-      [x + 4, y - 12],
-      [x + 6, y - 8],
-      [x - 6, y - 8],
+      [x, y - 24],
+      [x + 3, y - 24],
+      [x + radius - 2, y - 1],
+      [x + 1, y - 1],
     ],
-    '#f1e3bd',
+    '#b56137',
   );
+  poly(
+    ctx,
+    [
+      [x - 4.3, y - 14],
+      [x + 4.3, y - 14],
+      [x + 6.2, y - 9],
+      [x - 6.2, y - 9],
+    ],
+    '#f6ebd0',
+  );
+  ellipse(ctx, x, y - 24, 3, 1.4, '#f5a576');
 }
 
 function drawRock(ctx: CanvasRenderingContext2D, item: RockObstacle, zone: number): void {
   ctx.save();
   ctx.translate(item.x, item.y);
   ctx.scale(item.radius / 30, item.radius / 30);
-  ellipse(ctx, 6, 10, 33, 23, '#34495042');
+  ellipse(ctx, 8, 12, 35, 24, '#283d424d');
   if (zone === 2) {
-    const outline: Point[] = [
+    // 도심 석재 화단: 수직 돌담 하단 두께(Extrusion) + 상단 밝은 테두리 + 볼륨감 있는 관목 돔
+    const baseWall: Point[] = [
+      [-30, 15],
+      [-28, -5],
+      [-14, -19],
+      [14, -19],
+      [29, -3],
+      [29, 18],
+      [14, 33],
+      [-17, 32],
+    ];
+    poly(ctx, baseWall, '#4c544d');
+    const topRim: Point[] = [
       [-28, -12],
       [-14, -26],
       [14, -26],
@@ -1077,7 +1514,7 @@ function drawRock(ctx: CanvasRenderingContext2D, item: RockObstacle, zone: numbe
       [-17, 26],
       [-30, 9],
     ];
-    poly(ctx, outline, '#717a70');
+    poly(ctx, topRim, '#838c81');
     poly(
       ctx,
       [
@@ -1090,7 +1527,7 @@ function drawRock(ctx: CanvasRenderingContext2D, item: RockObstacle, zone: numbe
         [-15, 22],
         [-26, 8],
       ],
-      '#d8d7c4',
+      '#e0dfd0',
     );
     poly(
       ctx,
@@ -1104,45 +1541,62 @@ function drawRock(ctx: CanvasRenderingContext2D, item: RockObstacle, zone: numbe
         [-13, 17],
         [-22, 6],
       ],
-      '#746b52',
+      '#685f48',
     );
     for (const [x, y, r] of [
-      [-10, 4, 9],
-      [5, -7, 11],
-      [11, 7, 8],
-      [-10, -7, 6],
+      [-10, 4, 10],
+      [5, -8, 12],
+      [11, 7, 9],
+      [-10, -8, 7],
     ]) {
-      dot(ctx, x, y, r, '#4e6d50');
-      dot(ctx, x - 2, y - 3, r * 0.66, '#719263');
+      dot(ctx, x + 1.5, y + 3, r, '#354f38');
+      dot(ctx, x, y, r, '#517353');
+      dot(ctx, x - 2.5, y - 3, r * 0.62, '#7ba16b');
     }
-    dot(ctx, -5, 1, 2, '#e0af7c');
-    dot(ctx, 7, -10, 2, '#e4c497');
+    dot(ctx, -5, 0, 2.3, '#f0b884');
+    dot(ctx, 7, -11, 2.3, '#f5d49e');
+    dot(ctx, 12, 5, 2, '#f29e8e');
   } else {
+    // 설산·숲길 바위: 묵직한 암반 하단 수직 절벽면 + 다면체 암석 능선 분할
+    poly(
+      ctx,
+      [
+        [-31, 11],
+        [-20, -12],
+        [14, -18],
+        [30, -2],
+        [26, 19],
+        [9, 30],
+        [-19, 26],
+      ],
+      zone === 0 ? '#4d6a7a' : '#434239',
+    );
     poly(
       ctx,
       [
         [-31, 6],
         [-20, -17],
-        [-7, -27],
-        [14, -24],
+        [-7, -28],
+        [14, -25],
         [30, -8],
         [25, 14],
         [9, 26],
         [-18, 21],
       ],
-      zone === 0 ? '#7d9daf' : '#716d61',
+      zone === 0 ? '#81a3b5' : '#747063',
     );
     poly(
       ctx,
       [
         [-31, 6],
-        [-7, 8],
-        [7, 3],
+        [-6, 7],
+        [8, 1],
+        [30, -8],
         [25, 14],
         [9, 26],
         [-18, 21],
       ],
-      zone === 0 ? '#678492' : '#58594f',
+      zone === 0 ? '#607f8f' : '#57584d',
     );
     if (zone === 0) {
       poly(
@@ -1150,8 +1604,8 @@ function drawRock(ctx: CanvasRenderingContext2D, item: RockObstacle, zone: numbe
         [
           [-28, -2],
           [-19, -17],
-          [-7, -27],
-          [14, -24],
+          [-7, -28],
+          [14, -25],
           [26, -12],
           [18, -8],
           [10, -8],
@@ -1159,20 +1613,20 @@ function drawRock(ctx: CanvasRenderingContext2D, item: RockObstacle, zone: numbe
           [-14, -3],
           [-22, 3],
         ],
-        '#fbffff',
+        '#ffffff',
       );
       poly(
         ctx,
         [
-          [-8, -25],
-          [14, -24],
+          [-7, -26],
+          [14, -25],
           [26, -12],
           [18, -8],
           [10, -8],
           [-1, 3],
-          [-7, -8],
+          [-6, -9],
         ],
-        '#dcecf1',
+        '#d7ebf1',
       );
     } else {
       poly(
@@ -1180,23 +1634,23 @@ function drawRock(ctx: CanvasRenderingContext2D, item: RockObstacle, zone: numbe
         [
           [-27, 3],
           [-20, -17],
-          [-7, -27],
-          [14, -24],
-          [8, -14],
-          [-5, -11],
-          [-10, 1],
+          [-7, -28],
+          [14, -25],
+          [8, -13],
+          [-5, -10],
+          [-10, 2],
         ],
-        '#8a9070',
+        '#949b79',
       );
       line(
         ctx,
         [
-          [-13, -8],
+          [-14, -9],
           [-4, -5],
-          [7, 3],
+          [8, 2],
         ],
-        '#5b6255',
-        2,
+        '#4b5145',
+        2.2,
       );
     }
   }
@@ -1361,30 +1815,63 @@ function drawSnowball(
 }
 
 function drawTruck(ctx: CanvasRenderingContext2D, item: RoadTruckObstacle): void {
+  const { length, radius, angle } = item;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  // 2.5D 부감 루프(지붕) 오프셋을 로컬 좌표계로 역투영해 어느 회전각에서도 위쪽(-y 월드)으로 솟아 보이게 함
+  const liftLocalX = -6 * sin;
+  const liftLocalY = -6 * cos;
+
   ctx.save();
   ctx.translate(item.x, item.y);
-  ctx.rotate(item.angle);
-  const { length, radius } = item;
-  box(ctx, -length - radius + 4, -radius + 4, 2 * (length + radius), 2 * radius, 11, '#3444435e');
+  ctx.rotate(angle);
+
+  // 지면 그림자
+  box(ctx, -length - radius + 5, -radius + 6, 2 * (length + radius), 2 * radius, 11, '#26383766');
+  // 타이어
   for (const x of [-length + 4, length - 3]) {
-    for (const side of [-1, 1]) box(ctx, x - 6, side * 10 - 4, 12, 8, 3, '#303835');
+    for (const side of [-1, 1]) box(ctx, x - 6, side * 10 - 4, 12, 8, 3, '#28302e');
   }
-  box(ctx, -length - 9, -radius + 1, 2 * length + 22, 2 * radius - 2, 8, '#564d3b');
-  box(ctx, -length - 7, -radius + 3, 2 * length + 18, 2 * radius - 6, 7, '#c48b4a');
-  box(ctx, -length - 3, -radius + 5, 2 * length - 19, 2 * radius - 10, 4, '#d4ad65');
-  for (let x = -length + 2; x < length - 15; x += 8) {
+  // 하부 섀시 & 바디 외곽 두께
+  box(ctx, -length - 9, -radius + 1, 2 * length + 22, 2 * radius - 2, 8, '#4a4131');
+  box(ctx, -length - 7, -radius + 3, 2 * length + 18, 2 * radius - 6, 7, '#bd8342');
+
+  // 상층 적재함 & 운전석 캡 (2.5D 높이 오프셋 적용!)
+  ctx.save();
+  ctx.translate(liftLocalX, liftLocalY);
+  // 적재함 베드
+  box(ctx, -length - 4, -radius + 4, 2 * length - 16, 2 * radius - 8, 5, '#8a5d2e');
+  box(ctx, -length - 2, -radius + 6, 2 * length - 20, 2 * radius - 12, 4, '#ddb66c');
+  for (let x = -length + 3; x < length - 16; x += 8) {
     line(
       ctx,
       [
-        [x, -radius + 7],
-        [x, radius - 7],
+        [x, -radius + 8],
+        [x, radius - 8],
       ],
-      '#ad824f',
+      '#b08550',
       1.5,
     );
   }
-  box(ctx, length - 12, -radius + 5, 13, 2 * radius - 10, 4, '#525f5b');
-  box(ctx, length + 4, -8, 6, 16, 2, '#e2b86f');
+  // 입체 운전석 캡(Cab) + 전면 유리창 + 지붕 경광등
+  box(ctx, length - 15, -radius + 4, 21, 2 * radius - 8, 5, '#d49a52');
+  box(ctx, length - 6, -radius + 6, 10, 2 * radius - 12, 3, '#476163');
+  line(
+    ctx,
+    [
+      [length - 2, -radius + 8],
+      [length + 1, -radius + 8],
+    ],
+    '#a3cfd1',
+    1.5,
+  );
+  box(ctx, length - 14, -radius + 6, 8, 2 * radius - 12, 3, '#ecc378');
+  dot(ctx, length - 10, 0, 2.6, '#ff9c38');
+  ctx.restore();
+
+  // 전면 범퍼 헤드라이트
+  box(ctx, length + 5, -9, 6, 6, 2, '#f5dd93');
+  box(ctx, length + 5, 3, 6, 6, 2, '#f5dd93');
   ctx.restore();
 }
 
@@ -1442,32 +1929,42 @@ function drawCrossing(
   for (let stripe = left + 16; stripe < right - 16; stripe += 24) {
     if (Math.abs(stripe - x) > 20) box(ctx, stripe, y - 35, 13, 8, 1, '#f2eddaa0');
   }
+  // 중앙 교통섬 수직 연석 두께 + 상판
   line(
     ctx,
     [
-      [x, y - island],
-      [x, y + island],
+      [x + 2, y - island + 4],
+      [x + 2, y + island + 4],
     ],
-    '#677269',
-    26,
+    '#34443e52',
+    28,
   );
   line(
     ctx,
     [
       [x, y - island + 3],
-      [x, y + island - 4],
+      [x, y + island + 3],
     ],
-    '#d5d4bd',
-    17,
+    '#4d5850',
+    26,
   );
   line(
     ctx,
     [
-      [x, y - island + 7],
-      [x, y + island - 9],
+      [x, y - island],
+      [x, y + island - 2],
     ],
-    '#817a64',
-    7,
+    '#dcdbc7',
+    19,
+  );
+  line(
+    ctx,
+    [
+      [x, y - island + 6],
+      [x, y + island - 8],
+    ],
+    '#7c876e',
+    8,
   );
   for (const { post, tip, open } of crossingArms(gate, time, phase)) {
     const direction = Math.sign(x - post);
@@ -1515,8 +2012,76 @@ function drawCrossing(
         );
       }
     }
-    box(ctx, post - 9, y - 26, 18, 39, 5, '#35423b');
-    dot(ctx, post, y - 16, 5, open > 0.85 ? '#b7e18e' : '#f98468');
+    ellipse(ctx, post + 3, y + 14, 11, 5, '#25363159');
+    box(ctx, post - 10, y - 24, 20, 39, 5, '#26322d');
+    box(ctx, post - 9, y - 28, 18, 39, 5, '#3b4942');
+    box(ctx, post - 8, y - 29, 16, 5, 2.5, '#687b72');
+    dot(ctx, post, y - 16, 5.2, open > 0.85 ? '#b7e18e' : '#f98468');
+    dot(ctx, post - 1.5, y - 17.5, 1.8, open > 0.85 ? '#ebfad4' : '#ffd0bd');
+  }
+}
+
+function drawTrainCar(
+  ctx: CanvasRenderingContext2D,
+  carX: number,
+  railY: number,
+  carHalfLen: number,
+  tramRadius: number,
+  isLocomotive: boolean,
+): void {
+  const w = carHalfLen * 2;
+  // 지면 그림자
+  box(ctx, carX - carHalfLen + 5, railY - tramRadius + 9, w, tramRadius * 2, 10, '#23333066');
+  // 하부 대차(Bogie) 및 차체 측면 스커트 두께
+  box(ctx, carX - carHalfLen, railY - tramRadius + 2, w, tramRadius * 2, 9, '#3d3930');
+  box(ctx, carX - carHalfLen + 2, railY - tramRadius, w - 4, tramRadius * 2 - 2, 8, '#a64d3b');
+  // 중간 창문 벨트 라인 (2.5D 부감 오프셋 dy = -4)
+  box(ctx, carX - carHalfLen + 3, railY - tramRadius - 4, w - 6, tramRadius * 2 - 5, 7, '#c96852');
+  box(ctx, carX - carHalfLen + 6, railY - 16, w - (isLocomotive ? 16 : 12), 25, 5, '#ebdab0');
+
+  const paneEnd = isLocomotive ? carX + carHalfLen - 20 : carX + carHalfLen - 10;
+  for (let pane = carX - carHalfLen + 10; pane + 11 <= paneEnd; pane += 15) {
+    box(ctx, pane, railY - 13, 10, 17, 2, '#476965');
+    line(
+      ctx,
+      [
+        [pane + 2, railY - 10],
+        [pane + 8, railY - 10],
+      ],
+      '#a8cec2',
+      1.3,
+    );
+  }
+
+  // 상단 볼록 루프 및 공조기 유닛 (dy = -7)
+  box(ctx, carX - carHalfLen + 9, railY - 19, w - (isLocomotive ? 22 : 18), 19, 5, '#f6ebd0');
+  box(ctx, carX - 9, railY - 16, 18, 12, 3, '#88948c');
+  line(
+    ctx,
+    [
+      [carX - 5, railY - 13],
+      [carX + 5, railY - 13],
+    ],
+    '#b8c4bc',
+    1.4,
+  );
+
+  if (isLocomotive) {
+    // 선두 기관차 운전석 전면 유리창 & 노란 경계 스트라이프 & 트윈 헤드라이트
+    box(ctx, carX + carHalfLen - 13, railY - 14, 9, 22, 3, '#3c5957');
+    line(
+      ctx,
+      [
+        [carX + carHalfLen - 7, railY - 11],
+        [carX + carHalfLen - 7, railY - 3],
+      ],
+      '#a8d4ce',
+      1.5,
+    );
+    box(ctx, carX + carHalfLen - 3, railY - 12, 3, 20, 1.5, '#f3c65f');
+    for (const offset of [-8.5, 8.5]) {
+      dot(ctx, carX + carHalfLen - 1, railY + offset - 1, 3.2, '#fff0a8');
+    }
   }
 }
 
@@ -1525,124 +2090,201 @@ function drawTramCrossing(
   gate: TramCrossingObstacle,
   time: number,
   phase: number,
+  tramTriggerTime: number | null,
+  farthestY: number,
 ): void {
-  const { y, railY, left, right, tramLength, tramRadius } = gate;
-  const { arms, tram, open } = tramCrossingState(gate, time, phase);
-  const railLeft = left - 165;
-  const railRight = right + 165;
-  box(ctx, railLeft, railY - 20, railRight - railLeft, 40, 5, '#81877a');
-  for (let x = railLeft + 6; x < railRight; x += 17) {
+  const { railY } = gate;
+  const { warning } = tramCrossingState(gate, time, phase, tramTriggerTime, farthestY);
+
+  // 맵 좌우 끝 너머까지 시원하게 관통하는 장거리 철도 노반(Ballast embankment)
+  const railLeft = -280;
+  const railRight = WIDTH + 280;
+  const spanW = railRight - railLeft;
+
+  ctx.fillStyle = '#33443f54';
+  ctx.fillRect(railLeft, railY - 22, spanW, 50);
+  ctx.fillStyle = '#585e53';
+  ctx.fillRect(railLeft, railY - 22, spanW, 45);
+  ctx.fillStyle = '#878d7f';
+  ctx.fillRect(railLeft, railY - 19, spanW, 38);
+
+  // 트랙 위 평면 건널목 포장 매트 & 정지선
+  const [crossLeft, crossRight] = trackEdges(railY);
+  box(ctx, crossLeft - 8, railY - 23, crossRight - crossLeft + 16, 46, 4, '#525b57');
+  box(ctx, crossLeft - 4, railY - 20, crossRight - crossLeft + 8, 40, 3, '#6e7873');
+  for (const edgeY of [railY - 20, railY + 20]) {
     line(
       ctx,
       [
-        [x, railY - 17],
-        [x, railY + 17],
+        [crossLeft - 2, edgeY],
+        [crossRight + 2, edgeY],
       ],
-      '#565e52',
-      5,
+      '#ebcf78',
+      2.2,
     );
   }
-  for (const offset of [-9, 9]) {
+
+  // 장거리 목재 침목(Sleepers)
+  for (let x = railLeft + 8; x < railRight; x += 16) {
+    ctx.fillStyle = '#433a30';
+    ctx.fillRect(x - 2.5, railY - 17, 5.5, 35);
+    ctx.fillStyle = '#6c5c4a';
+    ctx.fillRect(x - 2.5, railY - 17, 4, 33);
+  }
+
+  // 장거리 강철 레일 2줄
+  for (const offset of [-9.5, 9.5]) {
     line(
       ctx,
       [
-        [railLeft, railY + offset],
-        [railRight, railY + offset],
+        [railLeft, railY + offset + 1],
+        [railRight, railY + offset + 1],
       ],
-      '#505f5c',
-      5,
+      '#394745',
+      5.2,
     );
     line(
       ctx,
       [
-        [railLeft, railY + offset - 1],
-        [railRight, railY + offset - 1],
+        [railLeft, railY + offset - 0.8],
+        [railRight, railY + offset - 0.8],
       ],
-      '#c6cfc3',
-      1.8,
+      '#d8dfd4',
+      2,
     );
   }
-  const [stopLeft, stopRight] = trackEdges(y - 21);
-  line(
-    ctx,
-    [
-      [stopLeft + 12, y - 21],
-      [stopRight - 12, y - 21],
-    ],
-    '#f1ecd6',
-    5,
-  );
-  if (tram) {
-    const span = tramLength + tramRadius;
-    const x = tram.x;
-    box(ctx, x - span + 6, railY - tramRadius + 7, span * 2, tramRadius * 2, 14, '#3d4c4962');
-    box(ctx, x - span, railY - tramRadius, span * 2, tramRadius * 2, 13, '#514e40');
-    box(ctx, x - span + 3, railY - tramRadius + 3, span * 2 - 6, tramRadius * 2 - 6, 11, '#b26652');
-    box(ctx, x - tramLength + 5, railY - 11, tramLength * 2 - 9, 22, 5, '#e3ce99');
-    for (let pane = x - tramLength + 10; pane + 12 < x + tramLength - 8; pane += 16) {
-      box(ctx, pane, railY - 7, 11, 14, 2, '#567671');
+
+  // 트랙 바깥 긴 철길 연변의 철도 가선 기둥(Catenary poles)
+  for (const poleX of [crossLeft - 210, crossLeft - 105, crossRight + 105, crossRight + 215]) {
+    if (poleX < -240 || poleX > WIDTH + 240) continue;
+    const py = railY - 23;
+    ellipse(ctx, poleX + 3, py + 2, 7, 3.5, '#26383252');
+    box(ctx, poleX - 3, py - 34, 6, 36, 2, '#41504b');
+    line(
+      ctx,
+      [
+        [poleX, py - 31],
+        [poleX + 16, py - 26],
+      ],
+      '#687872',
+      2.5,
+    );
+  }
+
+  // 건널목 전방 정지선
+  const stopY = railY - 36;
+  const [stopLeft, stopRight] = trackEdges(stopY);
+  ctx.save();
+  ctx.setLineDash([12, 9]);
+  ctx.strokeStyle = '#f5efe0d8';
+  ctx.lineWidth = 4.2;
+  ctx.beginPath();
+  ctx.moveTo(stopLeft + 14, stopY);
+  ctx.lineTo(stopRight - 14, stopY);
+  ctx.stroke();
+  ctx.restore();
+
+  // 트랙 양옆 입체 철도 건널목 신호기 & X자 크로스벅 표지판 & 교차 점멸 경광등
+  const blinkPhase = Math.floor(time * 7.5) % 2;
+  for (const postX of [stopLeft - 14, stopRight + 14]) {
+    const postY = railY - 28;
+    ellipse(ctx, postX + 3, postY + 12, 11, 5, '#23342f5c');
+    box(ctx, postX - 8, postY - 3, 16, 15, 3, '#2b3833');
+    line(
+      ctx,
+      [
+        [postX, postY + 4],
+        [postX, postY - 36],
+      ],
+      '#465650',
+      6,
+    );
+    line(
+      ctx,
+      [
+        [postX - 1.2, postY + 2],
+        [postX - 1.2, postY - 35],
+      ],
+      '#9eb0a8',
+      1.6,
+    );
+
+    // X자 크로스벅(Crossbuck) 건널목 표지판
+    for (const slope of [-1, 1]) {
       line(
         ctx,
         [
-          [pane + 3, railY - 5],
-          [pane + 8, railY - 5],
+          [postX - 11, postY - 28 - slope * 6],
+          [postX + 11, postY - 28 + slope * 6],
         ],
-        '#97b7aa',
-        1,
+        '#32403b',
+        6.2,
+      );
+      line(
+        ctx,
+        [
+          [postX - 10, postY - 28 - slope * 5.5],
+          [postX + 10, postY - 28 + slope * 5.5],
+        ],
+        '#f7f4e8',
+        3.6,
       );
     }
-    box(ctx, x + tramLength + 3, railY - 10, 8, 20, 3, '#496358');
-    for (const offset of [-8, 8]) dot(ctx, x + span - 6, railY + offset, 2.8, '#f6dc93');
-  }
-  for (const { post, tip } of arms) {
-    const direction = Math.sign(gate.x - post);
-    if (open < 1) {
-      line(
-        ctx,
-        [
-          [post, y + 4],
-          [tip, y + 4],
-        ],
-        '#344b475d',
-        gate.radius * 2 + 3,
-      );
-      line(
-        ctx,
-        [
-          [post, y],
-          [tip, y],
-        ],
-        '#524e49',
-        gate.radius * 2,
-      );
-      line(
-        ctx,
-        [
-          [post, y],
-          [tip, y],
-        ],
-        '#f5ead5',
-        gate.radius * 2 - 5,
-      );
-      for (
-        let x = post + direction * 13;
-        Math.abs(x - post) + 11 < Math.abs(tip - post);
-        x += direction * 23
-      ) {
-        line(
-          ctx,
-          [
-            [x, y],
-            [x + direction * 9, y],
-          ],
-          '#c95d4e',
-          7,
-        );
-      }
+
+    // 쌍둥이 교차 점멸 경광등
+    box(ctx, postX - 12, postY - 18, 24, 10, 4, '#26332f');
+    for (const [lampIdx, lx] of [
+      [0, postX - 6],
+      [1, postX + 6],
+    ] as const) {
+      const lit = warning && blinkPhase === lampIdx;
+      if (lit) dot(ctx, lx, postY - 13, 7.5, '#ff594752');
+      dot(ctx, lx, postY - 13, 3.6, lit ? '#ff6452' : '#633835');
+      if (lit) dot(ctx, lx - 1, postY - 14, 1.3, '#ffd9cf');
     }
-    box(ctx, post - 10, y - 30, 20, 43, 5, '#3c4b46');
-    dot(ctx, post, y - 17, 6, open > 0.88 ? '#b6e694' : '#f97865');
-    dot(ctx, post - 2, y - 19, 2, open > 0.88 ? '#e7f4c0' : '#ffc29e');
+  }
+}
+
+function drawTramTrain(
+  ctx: CanvasRenderingContext2D,
+  gate: TramCrossingObstacle,
+  time: number,
+  phase: number,
+  tramTriggerTime: number | null,
+  farthestY: number,
+): void {
+  const { railY, tramLength, tramRadius } = gate;
+  const { tram, warning } = tramCrossingState(gate, time, phase, tramTriggerTime, farthestY);
+  if (!tram) return;
+
+  const x = tram.x;
+  const moving = Math.abs(tram.vx) > 1;
+  const frontTip = x + tramLength + tramRadius;
+  if (moving || warning) {
+    poly(
+      ctx,
+      [
+        [frontTip - 4, railY - 12],
+        [frontTip + 76, railY - 26],
+        [frontTip + 76, railY + 24],
+        [frontTip - 4, railY + 10],
+      ],
+      moving ? '#fff5be42' : '#fff5be28',
+    );
+  }
+
+  const drewStacked = drawStackedTrain(ctx, x, railY, moving, time);
+  if (!drewStacked) {
+    const carHalf = 42;
+    const gap = 8;
+    const step = carHalf * 2 + gap;
+    for (const [idx, dx] of [
+      [0, -step],
+      [1, 0],
+      [2, step],
+    ] as const) {
+      drawTrainCar(ctx, x + dx, railY, carHalf, tramRadius, idx === 2);
+    }
   }
 }
 
@@ -1682,8 +2324,11 @@ function drawBridgeGate(
       2,
     );
   }
-  box(ctx, gate.post - 7, gate.y - 14, 15, 27, 4, '#4c554a');
-  dot(ctx, gate.post, gate.y - 6, 3, open > 0.82 ? '#cddd98' : '#e69869');
+  ellipse(ctx, gate.post + 2, gate.y + 13, 9, 4, '#24362e55');
+  box(ctx, gate.post - 8, gate.y - 12, 16, 26, 4, '#333b32');
+  box(ctx, gate.post - 7, gate.y - 16, 15, 27, 4, '#505a4d');
+  box(ctx, gate.post - 6, gate.y - 17, 13, 4, 2, '#7d8a78');
+  dot(ctx, gate.post, gate.y - 6, 3.2, open > 0.82 ? '#cddd98' : '#e69869');
 }
 
 function drawRoundabout(
@@ -1741,18 +2386,20 @@ function drawRoundabout(
     );
     ctx.restore();
   }
-  ellipse(ctx, 5, 8, islandRadius + 6, islandRadius + 3, '#4d666152');
-  dot(ctx, 0, 0, islandRadius, '#dfdfc9');
-  dot(ctx, 0, 0, islandRadius - 7, '#7c9e79');
+  // 회전교차로 중앙 화단 원통형 석재 연석 두께(Extrusion) + 입체 정원
+  ellipse(ctx, 6, 10, islandRadius + 7, islandRadius + 4, '#39524e5c');
+  dot(ctx, 0, 5, islandRadius, '#666b60');
+  dot(ctx, 0, 0, islandRadius, '#e5e5d2');
+  dot(ctx, 0, 0, islandRadius - 7, '#769973');
   for (const [px, py, r] of [
     [-25, -11, 13],
     [16, -22, 11],
     [24, 12, 13],
     [-19, 24, 12],
   ]) {
-    dot(ctx, px + 2, py + 4, r, '#5b7759');
+    dot(ctx, px + 2, py + 4, r, '#4c684a');
     dot(ctx, px, py, r - 1, '#8dac77');
-    dot(ctx, px - 3, py - 3, r * 0.58, '#a6bd85');
+    dot(ctx, px - 3, py - 3, r * 0.58, '#b0c88e');
   }
   for (const [px, py] of [
     [-35, -6],
@@ -1761,44 +2408,45 @@ function drawRoundabout(
     [12, 24],
     [-22, 32],
   ]) {
-    dot(ctx, px, py, 2.4, '#f2d88c');
+    dot(ctx, px, py, 2.5, '#f5dc90');
   }
 
+  ctx.save();
   ctx.rotate(roundaboutAngle(time, phase));
   line(
     ctx,
     [
-      [-length + 4, 6],
-      [length + 5, 6],
+      [-length + 4, 8],
+      [length + 5, 8],
     ],
-    '#394e4c55',
+    '#2c403e5c',
     radius * 2 + 5,
   );
   line(
     ctx,
     [
-      [-length, 0],
-      [length, 0],
+      [-length, 2],
+      [length, 2],
     ],
-    '#364d4c',
+    '#273b3a',
     radius * 2 + 2,
   );
   line(
     ctx,
     [
-      [-length, 0],
-      [length, 0],
+      [-length, -1],
+      [length, -1],
     ],
     '#e3b46a',
-    radius * 2 - 3,
+    radius * 2 - 2,
   );
   for (const end of [-1, 1]) {
     const endColor = end === 1 ? '#c96b51' : '#5c9392';
     line(
       ctx,
       [
-        [end * islandRadius, 0],
-        [end * (length - 2), 0],
+        [end * islandRadius, -1],
+        [end * (length - 2), -1],
       ],
       endColor,
       radius * 2 - 4,
@@ -1807,19 +2455,23 @@ function drawRoundabout(
       line(
         ctx,
         [
-          [end * distance, 0],
-          [end * (distance + 10), 0],
+          [end * distance, -1],
+          [end * (distance + 10), -1],
         ],
         '#faf0cc',
         4,
       );
     }
-    dot(ctx, end * length, 0, 6, '#3a504c');
-    dot(ctx, end * length, 0, 3.3, '#f9d58e');
+    dot(ctx, end * length, -1, 6.2, '#3a504c');
+    dot(ctx, end * length, -2, 3.4, '#f9d58e');
   }
-  dot(ctx, 0, 0, 18, '#435a4b');
-  dot(ctx, 0, 0, 13, '#dedbc5');
-  dot(ctx, 0, 0, 6, '#6b8574');
+  ctx.restore();
+
+  // 중앙 회전 허브 타워 기둥 (수직 두께 + 윗면 캡)
+  dot(ctx, 0, 3, 19, '#2d4036');
+  dot(ctx, 0, -3, 18, '#465e4e');
+  dot(ctx, 0, -4, 13, '#e6e3ce');
+  dot(ctx, 0, -5, 6, '#6b8574');
   ctx.restore();
 }
 
@@ -1828,6 +2480,8 @@ function drawObstacle(
   item: Obstacle,
   time: number,
   phase: number,
+  tramTriggerTime: number | null,
+  farthestY: number,
 ): void {
   const zone = zoneAt(item.y);
   if (item.type === 'peg') drawPost(ctx, item, zone);
@@ -1835,7 +2489,8 @@ function drawObstacle(
   else if (item.type === 'snowball') drawSnowball(ctx, item, time, phase);
   else if (item.type === 'log') drawRollingLog(ctx, item, time, phase);
   else if (item.type === 'crossing') drawCrossing(ctx, item, time, phase);
-  else if (item.type === 'tramCrossing') drawTramCrossing(ctx, item, time, phase);
+  else if (item.type === 'tramCrossing')
+    drawTramCrossing(ctx, item, time, phase, tramTriggerTime, farthestY);
   else if (item.type === 'bridgeGate') drawBridgeGate(ctx, item, time, phase);
   else if (item.type === 'truck') drawTruck(ctx, item);
   else if (item.type === 'roundabout') drawRoundabout(ctx, item, time, phase);
@@ -1907,7 +2562,6 @@ function drawRacer(
   x: number,
   y: number,
   time: number,
-  showName: boolean,
   leading: boolean,
 ): void {
   const sinceImpact = time - racer.impact;
@@ -1935,48 +2589,78 @@ function drawRacer(
     }
   }
   if (racer.lift)
-    ellipse(ctx, x + racer.lift * 0.16, y + 7, 15 + racer.lift * 0.04, 8, '#203d3f55');
+    ellipse(ctx, x + racer.lift * 0.16, y + 8, 16 + racer.lift * 0.05, 8.5, '#203d3f55');
   const drawY = y - racer.lift * 0.78;
-  ctx.save();
-  ctx.translate(x, drawY);
-  const tilt = racer.time === null ? clamp(racer.vx / 580, -0.43, 0.43) : 0;
-  ctx.rotate(tilt);
-  if (!racer.lift) ellipse(ctx, 2, 10, 16, 8, '#24494469');
-  if (leading) ellipse(ctx, 0, 1, 20, 18, '#f8ff94a9');
-  for (const side of [-1, 1]) {
-    dot(ctx, side * 10, 9, 5, '#243a37');
-    dot(ctx, side * 10, 9, 2.1, '#cfdfd1');
+  const impactWobble =
+    sinceImpact >= 0 && sinceImpact < 0.24
+      ? Math.sin(sinceImpact * 42) * (0.24 - sinceImpact) * 1.15
+      : 0;
+  const finishedPose = racer.id % 2 === 0 ? -0.48 : 0.48;
+  const turnRad = (racer.time === null ? racer.heading : finishedPose) + impactWobble;
+  const moving = racer.time === null && (Math.abs(racer.vy) > 25 || Math.abs(racer.vx) > 25);
+
+  if (!racer.lift) ellipse(ctx, x + 2, drawY + 8, 16.5, 8.5, '#24494469');
+  if (leading) {
+    ellipse(ctx, x, drawY + 5, 23, 13, '#f8ff94a8');
+    ellipse(ctx, x, drawY + 5, 19, 10, '#e1fb8355');
   }
-  box(ctx, -14, -11, 28, 22, 8, '#263b34');
-  box(ctx, -12, -9, 24, 16, 5, racer.color);
-  drawPet(ctx, racer.pet);
-  box(ctx, -12, 0, 24, 7, 3, racer.color);
-  line(
+
+  const drewStack = drawStackedStroller(
     ctx,
-    [
-      [-8, 1],
-      [8, 1],
-    ],
-    '#fff8d6ad',
-    1.4,
+    racer.breed,
+    racer.color,
+    x,
+    drawY + 4,
+    turnRad,
+    time,
+    racer.id,
+    moving,
+    racer.lift,
+    racer.liftSpeed,
   );
-  ctx.restore();
-  if (showName) {
-    ctx.font = '700 13px system-ui, sans-serif';
-    const chars = Array.from(racer.name);
-    let label = chars.length > 13 ? chars.slice(0, 12).join('') + '…' : racer.name;
-    for (
-      let count = Math.min(chars.length, 13) - 1;
-      count > 0 && ctx.measureText(label).width > 100;
-      count--
-    ) {
-      label = chars.slice(0, count - 1).join('') + '…';
+
+  if (!drewStack) {
+    ctx.save();
+    ctx.translate(x, drawY);
+    const tilt = racer.time === null ? clamp(racer.vx / 580, -0.43, 0.43) : 0;
+    ctx.rotate(tilt);
+    for (const side of [-1, 1]) {
+      dot(ctx, side * 10, 9, 5, '#243a37');
+      dot(ctx, side * 10, 9, 2.1, '#cfdfd1');
     }
-    const w = ctx.measureText(label).width + 12;
-    const labelX = clamp(x, w / 2 + 3, WIDTH - w / 2 - 3);
-    box(ctx, labelX - w / 2, drawY + 16, w, 18, 5, '#24443ef0');
-    letter(ctx, label, labelX, drawY + 25, '#fff9e8', 13, 700);
+    box(ctx, -14, -11, 28, 22, 8, '#263b34');
+    box(ctx, -12, -9, 24, 16, 5, racer.color);
+    drawPet(ctx, racer.pet);
+    box(ctx, -12, 0, 24, 7, 3, racer.color);
+    line(
+      ctx,
+      [
+        [-8, 1],
+        [8, 1],
+      ],
+      '#fff8d6ad',
+      1.4,
+    );
+    ctx.restore();
   }
+}
+
+function drawRacerLabel(ctx: CanvasRenderingContext2D, racer: Racer, x: number, y: number): void {
+  const drawY = y - racer.lift * 0.78;
+  ctx.font = '700 13px system-ui, sans-serif';
+  const chars = Array.from(racer.name);
+  let label = chars.length > 13 ? chars.slice(0, 12).join('') + '…' : racer.name;
+  for (
+    let count = Math.min(chars.length, 13) - 1;
+    count > 0 && ctx.measureText(label).width > 100;
+    count--
+  ) {
+    label = chars.slice(0, count - 1).join('') + '…';
+  }
+  const w = ctx.measureText(label).width + 12;
+  const labelX = clamp(x, w / 2 + 3, WIDTH - w / 2 - 3);
+  box(ctx, labelX - w / 2, drawY + 19, w, 18, 5, '#24443ef0');
+  letter(ctx, label, labelX, drawY + 28, '#fff9e8', 13, 700);
 }
 
 function finishSpot(index: number): Point {
@@ -2015,8 +2699,11 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
   for (const item of COURSE) {
     const extent = item.type === 'roundabout' ? item.outerRadius + 15 : item.reach;
     if (item.y + extent < low || item.y - extent - 40 > high) continue;
-    drawObstacle(ctx, item, race.time, race.phase);
+    drawObstacle(ctx, item, race.time, race.phase, race.tramTriggerTime, race.farthest);
   }
+  const trainVisible = TRAM_CROSSING.railY + 40 >= low && TRAM_CROSSING.railY - 75 <= high;
+  let trainDrawn = !trainVisible;
+  const visibleLabels: Array<{ racer: Racer; x: number; y: number }> = [];
   for (const racer of [...race.racers].sort((a, b) => a.y - b.y)) {
     const finishIndex = race.arrivals.indexOf(racer);
     let { x, y } = racer;
@@ -2028,13 +2715,24 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
       const [leftEdge, rightEdge] = trackEdges(y);
       x = clamp(x + (targetX - x) * blend, leftEdge + racer.radius, rightEdge - racer.radius);
     }
-    if (y < low - 25 || y > high + 25) continue;
+    if (!trainDrawn && y >= TRAM_CROSSING.railY) {
+      drawTramTrain(ctx, TRAM_CROSSING, race.time, race.phase, race.tramTriggerTime, race.farthest);
+      trainDrawn = true;
+    }
+    if (y < low - 36 || y > high + 54) continue;
     const leading = race.leader === racer && race.state !== 'ready' && race.state !== 'countdown';
     const spacing = race.racers.every(
-      other => other === racer || Math.abs(other.x - x) > 49 || Math.abs(other.y - y) > 29,
+      other => other === racer || Math.abs(other.x - x) > 49 || Math.abs(other.y - y) > 35,
     );
     const showName = leading || (finishIndex < 0 && (race.racers.length < 8 || spacing));
-    drawRacer(ctx, racer, x, y, race.time, showName, leading);
+    drawRacer(ctx, racer, x, y, race.time, leading);
+    if (showName) visibleLabels.push({ racer, x, y });
+  }
+  if (!trainDrawn) {
+    drawTramTrain(ctx, TRAM_CROSSING, race.time, race.phase, race.tramTriggerTime, race.farthest);
+  }
+  for (const item of visibleLabels) {
+    drawRacerLabel(ctx, item.racer, item.x, item.y);
   }
 }
 
@@ -2091,20 +2789,49 @@ export function drawMinimap(
   }
   for (const obstacle of CHALLENGES) {
     if (obstacle.type === 'roundabout') continue;
+    if (obstacle.type === 'tramCrossing') {
+      const status = tramCrossingState(
+        obstacle,
+        race.time,
+        race.phase,
+        race.tramTriggerTime,
+        race.farthest,
+      );
+      const ry = mapY(obstacle.railY);
+      line(
+        ctx,
+        [
+          [2, ry],
+          [width - 2, ry],
+        ],
+        '#95a39988',
+        1.2,
+      );
+      if (status.tram) {
+        const tx0 = clamp(mapX(status.tram.x - obstacle.tramLength), 2, width - 2);
+        const tx1 = clamp(mapX(status.tram.x + obstacle.tramLength), 2, width - 2);
+        if (tx1 > tx0) {
+          line(
+            ctx,
+            [
+              [tx0, ry],
+              [tx1, ry],
+            ],
+            '#ff8a75',
+            2.2,
+          );
+        }
+      }
+      continue;
+    }
     const center = trackCenter(obstacle.y);
-    const fill =
-      obstacle.type === 'tramCrossing'
-        ? tramCrossingState(obstacle, race.time, race.phase).open > 0.88
-          ? '#bee790'
-          : '#ff8a75'
-        : '#f3d083';
     line(
       ctx,
       [
         [mapX(center - 21), mapY(obstacle.y)],
         [mapX(center + 21), mapY(obstacle.y)],
       ],
-      fill,
+      '#f3d083',
       1.3,
     );
   }

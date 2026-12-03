@@ -1,4 +1,5 @@
 import type { CSSProperties, RefObject } from 'react';
+import { getBreedSpec } from '../engine';
 import type { RaceStatus, RankingEntry } from '../engine';
 import { CheckIcon, CopyIcon, PetIcon } from './Icons';
 
@@ -60,17 +61,20 @@ export function StandingsPanel({
             .filter(Boolean)
             .join(' ');
 
+          const breedLabel = getBreedSpec(entry.breed).label;
+
           return (
             <li key={entry.id} className={classes}>
               <span className="rank-num">{entry.position ?? '–'}</span>
               <span
                 className="rank-pet"
                 style={{ '--pet-color': entry.color } as CSSProperties}
+                title={breedLabel}
                 aria-hidden="true"
               >
-                <PetIcon pet={entry.pet} size={18} />
+                <PetIcon pet={entry.pet} breed={entry.breed} color={entry.color} size={26} />
               </span>
-              <span className="rank-name" title={entry.name}>
+              <span className="rank-name" title={`${entry.name} (${breedLabel})`}>
                 {entry.name}
               </span>
               <span className={`rank-meta${entry.isMovingUp ? ' up' : ''}`}>{entry.metaText}</span>

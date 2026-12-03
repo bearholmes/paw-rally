@@ -1,4 +1,6 @@
-import type { PetKind } from '../engine';
+import { useSyncExternalStore } from 'react';
+import { getStrollerPortraitUrl, isStrollerAssetsReady, subscribeStrollerAssets } from '../engine';
+import type { PetBreed, PetKind } from '../engine';
 
 interface IconProps {
   className?: string;
@@ -190,9 +192,27 @@ export function CloseIcon({ className }: IconProps) {
 
 export function PetIcon({
   pet,
+  breed,
+  color,
   size = 20,
   className,
-}: IconProps & { pet: PetKind; size?: number }) {
+}: IconProps & { pet: PetKind; breed?: PetBreed; color?: string; size?: number }) {
+  const ready = useSyncExternalStore(subscribeStrollerAssets, isStrollerAssetsReady, () => false);
+  const portraitUrl = ready && breed && color ? getStrollerPortraitUrl(breed, color) : null;
+
+  if (portraitUrl) {
+    return (
+      <img
+        src={portraitUrl}
+        width={size}
+        height={size}
+        alt=""
+        aria-hidden="true"
+        className={className ? `stroller-portrait ${className}` : 'stroller-portrait'}
+      />
+    );
+  }
+
   if (pet === 'dog') {
     return (
       <svg

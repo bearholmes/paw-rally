@@ -1,5 +1,19 @@
 export type PetKind = 'dog' | 'cat';
 
+export type PetBreed =
+  | 'corgi'
+  | 'tuxedoCat'
+  | 'shiba'
+  | 'calicoCat'
+  | 'golden'
+  | 'cheeseCat'
+  | 'bichon'
+  | 'siameseCat'
+  | 'husky'
+  | 'russianBlue'
+  | 'pug'
+  | 'scottishFold';
+
 export type RaceStatus = 'ready' | 'countdown' | 'running' | 'paused' | 'finished';
 
 export type FlagColor = 'coral' | 'blue';
@@ -114,6 +128,7 @@ export interface TramCrossingObstacle {
   reach: number;
   tramLength: number;
   tramRadius: number;
+  triggerY: number;
 }
 
 export interface BridgeGateObstacle {
@@ -172,6 +187,8 @@ export interface Racer {
   radius: number;
   color: string;
   pet: PetKind;
+  breed: PetBreed;
+  heading: number;
   time: number | null;
   impact: number;
   highY: number;
@@ -193,6 +210,7 @@ export interface RaceState {
   countdownLeft: number;
   accumulator: number;
   farthest: number;
+  tramTriggerTime: number | null;
 }
 
 export interface CanvasSize {
@@ -212,6 +230,7 @@ export interface RankingEntry {
   id: number;
   name: string;
   pet: PetKind;
+  breed: PetBreed;
   color: string;
   position: number | null;
   isLeading: boolean;
@@ -223,6 +242,8 @@ export interface RankingEntry {
 export interface ChampionSummary {
   name: string;
   pet: PetKind;
+  breed: PetBreed;
+  color: string;
   time: number;
   totalRacers: number;
 }
