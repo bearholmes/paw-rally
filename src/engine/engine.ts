@@ -2,19 +2,15 @@ import { formatTime, progressAt } from '../utils/format';
 import { SoundController } from './audio';
 import {
   FINISH,
-  FOREST_FORD,
   ROUNDABOUT,
   SPLITS,
   START,
   STEP,
-  TRAM_CROSSING,
   WIDTH,
-  ZONES,
   clamp,
   makeRacers,
   stepRace,
   trackCenter,
-  tramCrossingState,
   zoneAt,
 } from './physics';
 import { drawMinimap, drawTrack } from './renderer';
@@ -95,9 +91,10 @@ export class PawRallyEngine {
   private needsPaint = true;
   private lastClick = -5;
   private lastChallengeNotice = -5;
-  private eventMessage = '출발하면 순위가 표시됩니다.';
+  private eventMessage = '';
   private countdownDigit: string | null = null;
   private showPodium = false;
+  private inspectY: number | null = null;
   private snapshot: RaceHudSnapshot;
 
   constructor(initialNames: string[] = []) {
@@ -172,8 +169,9 @@ export class PawRallyEngine {
     this.lastClick = -5;
     this.lastChallengeNotice = -5;
     this.showPodium = false;
+    this.inspectY = null;
     this.countdownDigit = '3';
-    this.eventMessage = '정상에서 출발을 준비합니다.';
+    this.eventMessage = '';
     this.sound.tone(440, 0.12, 0.05);
     this.emitSnapshot();
   }
@@ -182,8 +180,9 @@ export class PawRallyEngine {
     this.race.state = 'ready';
     this.race.phase = 0;
     this.showPodium = false;
+    this.inspectY = null;
     this.countdownDigit = null;
-    this.eventMessage = '출발하면 순위가 표시됩니다.';
+    this.eventMessage = '';
     this.setRacers(names, false);
     this.emitSnapshot();
   }
@@ -204,6 +203,19 @@ export class PawRallyEngine {
     if (!this.showPodium) return;
     this.showPodium = false;
     this.emitSnapshot();
+  }
+
+  inspectAtMinimapY(localY: number): void {
+    if (this.race.state !== 'finished') return;
+    const pad = 6;
+    const usableHeight = Math.max(1, this.mapSize.height - pad * 2);
+    const ratio = clamp((localY - pad) / usableHeight, 0, 1);
+    this.inspectY = START + ratio * (FINISH - START);
+    if (this.showPodium) {
+      this.showPodium = false;
+      this.emitSnapshot();
+    }
+    this.needsPaint = true;
   }
 
   async toggleSound(): Promise<void> {
@@ -266,6 +278,48 @@ export class PawRallyEngine {
     if (this.race.state === 'ready' || this.race.state === 'countdown') {
       this.positionSummit();
       return true;
+    }
+
+    if (this.race.state === 'finished' && this.inspectY !== null) {
+      const y = this.inspectY;
+      const atRoundabout = Math.abs(y - ROUNDABOUT.y + 38) < ROUNDABOUT.outerRadius + 55;
+      const wideShot =
+        atRoundabout || SPLITS.some(split => y >= split.from - 105 && y <= split.to + 27);
+      const desiredScale = wideShot
+        ? Math.min(this.view.baseScale, this.view.width / 665)
+        : this.view.baseScale;
+      const currentScale = this.view.scale;
+      this.view.scale =
+        snap || Math.abs(desiredScale - currentScale) < 0.001
+          ? desiredScale
+          : currentScale + (desiredScale - currentScale) * (1 - Math.exp(-6.5 * delta));
+      const viewSpan = this.view.height / this.view.scale;
+      const viewWidth = this.view.width / this.view.scale;
+      const targetX = clamp(
+        (atRoundabout ? ROUNDABOUT.x : trackCenter(y)) - viewWidth / 2,
+        0,
+        Math.max(0, WIDTH - viewWidth),
+      );
+      const targetY = clamp(
+        y - viewSpan * 0.5,
+        START_CAMERA,
+        Math.max(START_CAMERA, FINISH + 226 - viewSpan),
+      );
+      const previousX = this.view.left;
+      const previousY = this.view.camera;
+      this.view.left =
+        snap || Math.abs(targetX - previousX) < 0.5
+          ? targetX
+          : previousX + (targetX - previousX) * (1 - Math.exp(-9 * delta));
+      this.view.camera =
+        snap || Math.abs(targetY - previousY) < 0.5
+          ? targetY
+          : previousY + (targetY - previousY) * (1 - Math.exp(-10 * delta));
+      return (
+        this.view.left !== previousX ||
+        this.view.camera !== previousY ||
+        this.view.scale !== currentScale
+      );
     }
 
     const latest = this.race.arrivals.at(-1);
@@ -377,7 +431,7 @@ export class PawRallyEngine {
         const lastArrival = this.race.arrivals.at(-1);
         this.race.state = 'finished';
         this.race.time = Math.max(this.race.time, (lastArrival?.time ?? this.race.time) + 0.56);
-        this.eventMessage = '결승선 통과 순서대로 결과를 표시합니다.';
+        this.eventMessage = '';
         this.showPodium = true;
         this.emitSnapshot();
         break;
@@ -390,24 +444,6 @@ export class PawRallyEngine {
     this.race.leader = active[0] ?? this.race.arrivals[0] ?? null;
     const frontY = this.race.arrivals.length ? FINISH : (this.race.leader?.y ?? START);
     this.race.farthest = Math.max(this.race.farthest, frontY);
-  }
-
-  private computeCameraLabel(): string {
-    if (this.race.state === 'ready' || this.race.state === 'countdown') return '정상 출발대';
-    if (this.race.state === 'finished') return '도심 결승선';
-    const leader = this.race.leader;
-    if (leader && Math.abs(leader.y - TRAM_CROSSING.y) < 95) {
-      const { open } = tramCrossingState(TRAM_CROSSING, this.race.time, this.race.phase);
-      return open > 0.88 ? '트램 건널목 통과' : '트램 건널목 대기';
-    }
-    if (leader && Math.abs(leader.y - ROUNDABOUT.y) < ROUNDABOUT.outerRadius) {
-      return '결승 앞 회전교차로';
-    }
-    if (leader && leader.lift > 16) return '공사장 램프 도약';
-    if (leader && leader.y > FOREST_FORD.from && leader.y < FOREST_FORD.to) {
-      return '숲길 급류 여울';
-    }
-    return leader?.split?.name ?? '선두 추적';
   }
 
   private buildRankings(): RankingEntry[] {
@@ -448,6 +484,7 @@ export class PawRallyEngine {
         position: started ? position : null,
         isLeading: started && index === 0,
         isMovingUp,
+        isFinished: racer.time !== null,
         metaText,
       };
     });
@@ -470,16 +507,11 @@ export class PawRallyEngine {
     return {
       status: this.race.state,
       zoneIndex,
-      zoneName:
-        this.race.state === 'ready' || this.race.state === 'countdown'
-          ? '설산 정상'
-          : ZONES[zoneIndex].name,
       progress: progressAt(this.race.farthest),
       clockSeconds:
         this.race.state === 'finished' && lastArrival?.time != null
           ? lastArrival.time
           : this.race.time,
-      cameraLabel: this.computeCameraLabel(),
       eventMessage: this.eventMessage,
       countdownDigit: this.countdownDigit,
       rankings: this.buildRankings(),

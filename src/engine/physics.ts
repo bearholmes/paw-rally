@@ -323,13 +323,51 @@ function roadTruck(y: number): RoadTruckObstacle {
   const [left, right] = laneEdges(SPLITS[1], y, -1);
   return {
     type: 'truck',
-    x: left + (right - left) * 0.43,
+    x: left + (right - left) * 0.58,
     y,
     angle: 1.16,
     length: 26,
     radius: 17,
     reach: 43,
   };
+}
+
+function worksiteSideObstacle<T extends UnplacedSmallObstacle>(obstacle: T): T & { x: number } {
+  const verticalExtent =
+    obstacle.type === 'barrier'
+      ? Math.abs(Math.sin(obstacle.angle)) * obstacle.length + obstacle.radius
+      : obstacle.radius;
+  const horizontalExtent =
+    obstacle.type === 'barrier'
+      ? Math.abs(Math.cos(obstacle.angle)) * obstacle.length + obstacle.radius
+      : obstacle.radius;
+  const [laneLeft, laneRight] = laneEdges(SPLITS[1], obstacle.y, -1);
+  const desiredX = laneLeft + (laneRight - laneLeft) * obstacle.lane;
+  const edges = [-1, -0.5, 0, 0.5, 1].map(factor =>
+    laneEdges(
+      SPLITS[1],
+      clamp(
+        obstacle.y + factor * (verticalExtent + RADIUS),
+        SPLITS[1].from + 10,
+        SPLITS[1].to - 10,
+      ),
+      -1,
+    ),
+  );
+  const left = Math.max(...edges.map(([x]) => x));
+  const right = Math.min(...edges.map(([, x]) => x));
+  const clearance = RADIUS * 2 + 12;
+  const minX = left + horizontalExtent + 10;
+  const maxX = right - horizontalExtent - 10;
+  // 한쪽 벽에 너무 붙지 않으면서 반대쪽에 최소 통과 폭(clearance)을 확보한다.
+  const clampedX = clamp(desiredX, minX, maxX);
+  if (
+    clampedX - horizontalExtent - left < clearance &&
+    right - (clampedX + horizontalExtent) < clearance
+  ) {
+    return { ...obstacle, x: (left + right) / 2 };
+  }
+  return { ...obstacle, x: clampedX };
 }
 
 function keepPassable<T extends UnplacedSmallObstacle>(obstacle: T): T & { x: number } {
@@ -377,9 +415,16 @@ const smallObstacles: Obstacle[] = [
   peg(0.71, 3470, 'coral'),
   barrier(0.32, 3710, 44, -0.5),
   peg(0.72, 3810, 'coral'),
-  peg(0.26, 4328, 'coral'),
-  peg(0.29, 4605, 'coral'),
 ].map(keepPassable);
+
+const worksiteCobbleObstacles: Obstacle[] = [
+  barrier(0.3, 4235, 32, 0.42),
+  peg(0.74, 4285, 'coral', 10),
+  rock(0.66, 4355, 22),
+  peg(0.25, 4400, 'coral', 10),
+  barrier(0.32, 4460, 34, -0.45),
+  peg(0.28, 4645, 'coral', 10),
+].map(worksiteSideObstacle);
 
 export const CHALLENGES: readonly Obstacle[] = [
   snowball(812, 37, 0.8),
@@ -392,9 +437,11 @@ export const CHALLENGES: readonly Obstacle[] = [
   ROUNDABOUT,
 ];
 
-export const COURSE: readonly Obstacle[] = [...smallObstacles, ...CHALLENGES].sort(
-  (a, b) => a.y - b.y,
-);
+export const COURSE: readonly Obstacle[] = [
+  ...smallObstacles,
+  ...worksiteCobbleObstacles,
+  ...CHALLENGES,
+].sort((a, b) => a.y - b.y);
 
 export function roundaboutAngle(time: number, phase: number): number {
   return ROUNDABOUT.angle + (time + phase) * ROUNDABOUT.spin;

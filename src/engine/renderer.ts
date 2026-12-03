@@ -975,7 +975,6 @@ function drawFinish(ctx: CanvasRenderingContext2D): void {
   box(ctx, center - 49, FINISH - 48, 98, 20, 4, '#dcf676');
   letter(ctx, 'FINISH', center, FINISH - 38, '#233a24', 14, 900);
   checker(ctx, FINISH, 16, 7);
-  letter(ctx, '완주 구역', center, FINISH + 221, '#52756c', 15, 700);
 }
 
 function drawZone(ctx: CanvasRenderingContext2D, index: number): void {

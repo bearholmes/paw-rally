@@ -216,6 +216,7 @@ export interface RankingEntry {
   position: number | null;
   isLeading: boolean;
   isMovingUp: boolean;
+  isFinished: boolean;
   metaText: string;
 }
 
@@ -229,10 +230,8 @@ export interface ChampionSummary {
 export interface RaceHudSnapshot {
   status: RaceStatus;
   zoneIndex: number;
-  zoneName: string;
   progress: number;
   clockSeconds: number;
-  cameraLabel: string;
   eventMessage: string;
   countdownDigit: string | null;
   rankings: RankingEntry[];

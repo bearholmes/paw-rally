@@ -1,3 +1,5 @@
+import { SpeakerIcon } from './Icons';
+
 interface TopbarProps {
   soundOn: boolean;
   onToggleSound: () => void;
@@ -16,19 +18,16 @@ export function Topbar({ soundOn, onToggleSound }: TopbarProps) {
         </div>
       </div>
       <div className="bar-right">
-        <span className="course-name">
-          설산 정상 <b>↓</b> 도심 결승
-        </span>
         <button
           id="sound"
           className="icon-button sound-button"
           type="button"
           aria-pressed={soundOn}
-          aria-label="효과음"
-          title="효과음"
+          aria-label={soundOn ? '효과음 끄기' : '효과음 켜기'}
+          title={soundOn ? '효과음 끄기' : '효과음 켜기'}
           onClick={onToggleSound}
         >
-          <span className="speaker" aria-hidden="true" />
+          <SpeakerIcon muted={!soundOn} />
           <span id="sound-label">{soundOn ? '켜짐' : '꺼짐'}</span>
         </button>
       </div>
