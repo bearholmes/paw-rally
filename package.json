@@ -2,7 +2,7 @@
   "name": "paw-rally",
   "private": true,
   "version": "1.0.0",
-  "description": "포우랠리 · 개모차가 설산 정상에서 숲길과 도심을 지나 결승선까지 내려오는 추첨 다운힐 레이스",
+  "description": "개모차가 설산 정상에서 숲길과 도심을 지나 결승선까지 내려오는 추첨 다운힐 레이스",
   "type": "module",
   "scripts": {
     "dev": "vite",
