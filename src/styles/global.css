@@ -549,28 +549,31 @@ textarea[aria-invalid='true'] {
 }
 
 .podium {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  background: var(--surface-overlay);
-  backdrop-filter: blur(3px);
+  z-index: 35;
+  background: rgba(10, 22, 18, 0.8);
+  backdrop-filter: blur(5px);
   display: grid;
-  justify-items: center;
-  align-content: center;
-  padding: 16px;
+  place-items: center;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
 }
 
 .podium-card {
   position: relative;
-  width: min(344px, 100%);
-  max-height: 100%;
+  width: min(352px, 100%);
+  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   text-align: center;
-  padding: 22px 18px 16px;
+  padding: 20px 18px 16px;
   background: var(--surface-card);
   border-radius: 17px;
   border: 1px solid #668140;
-  box-shadow: 0 16px 48px #081311a8;
+  box-shadow: 0 20px 56px rgba(4, 12, 10, 0.72);
   animation: podium-in 180ms ease-out;
 }
 
@@ -621,33 +624,39 @@ textarea[aria-invalid='true'] {
 .podium-pet {
   display: flex;
   justify-content: center;
-  margin: 2px 0 6px;
+  margin: 0 0 4px;
+  flex-shrink: 0;
 }
 
 .podium-card h2 {
-  font-size: 24px;
+  font-size: 22px;
   overflow-wrap: anywhere;
+  flex-shrink: 0;
 }
 
 .podium-card p {
   color: var(--text-muted);
-  margin: 6px 0 14px;
+  margin: 5px 0 12px;
   font-variant-numeric: tabular-nums;
   font-size: 13px;
+  flex-shrink: 0;
 }
 
 .podium-runners {
   list-style: none;
   margin: 0 0 14px;
   padding: 8px 10px;
-  max-height: min(192px, 28dvh);
+  flex: 1 1 auto;
+  min-height: 76px;
+  max-height: min(220px, 34dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   border-radius: var(--radius-md);
   background: #12211b;
   border: 1px solid var(--border-subtle);
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
 }
 
@@ -693,6 +702,7 @@ textarea[aria-invalid='true'] {
 .podium-actions {
   display: grid;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .podium-copy {

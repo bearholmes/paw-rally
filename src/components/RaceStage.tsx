@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { PointerEvent, RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { getBreedSpec } from '../engine';
 import type { RaceHudSnapshot, RaceStatus } from '../engine';
 import { formatTime } from '../utils/format';
@@ -242,19 +243,21 @@ export function RaceStage({
         >
           {countdownDigit}
         </div>
+      </div>
 
-        <div
-          className="podium"
-          id="podium"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="winner"
-          hidden={!podiumVisible}
-          onClick={event => {
-            if (event.target === event.currentTarget) onWatchFinish();
-          }}
-        >
-          {champion && (
+      {podiumVisible &&
+        champion &&
+        createPortal(
+          <div
+            className="podium"
+            id="podium"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="winner"
+            onClick={event => {
+              if (event.target === event.currentTarget) onWatchFinish();
+            }}
+          >
             <div className="podium-card">
               <button
                 id="watch"
@@ -271,7 +274,7 @@ export function RaceStage({
                   pet={champion.pet}
                   breed={champion.breed}
                   color={champion.color}
-                  size={84}
+                  size={76}
                 />
               </div>
               <h2 id="winner">1위 {champion.name}</h2>
@@ -317,9 +320,9 @@ export function RaceStage({
                 </button>
               </div>
             </div>
-          )}
-        </div>
-      </div>
+          </div>,
+          document.body,
+        )}
     </section>
   );
 }
