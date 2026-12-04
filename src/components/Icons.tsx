@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { memo, useSyncExternalStore } from 'react';
 import { getStrollerPortraitUrl, isStrollerAssetsReady, subscribeStrollerAssets } from '../engine';
 import type { PetBreed, PetKind } from '../engine';
 
@@ -190,7 +190,7 @@ export function CloseIcon({ className }: IconProps) {
   );
 }
 
-export function PetIcon({
+export const PetIcon = memo(function PetIcon({
   pet,
   breed,
   color,
@@ -250,4 +250,4 @@ export function PetIcon({
       <ellipse cx="12" cy="14.6" rx="1.3" ry="1" fill="#593b40" />
     </svg>
   );
-}
+});

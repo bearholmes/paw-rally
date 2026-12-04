@@ -532,33 +532,29 @@ function courseSide(low: number, high: number, side: 0 | 1, offset = 0, step = 1
   return points;
 }
 
+function offsetPoints(points: Point[], dx: number): Point[] {
+  return points.map(([x, y]) => [x + dx, y]);
+}
+
 function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): void {
   const begin = Math.max(173, low);
   const end = Math.min(high, FINISH + 245);
   if (begin >= end) return;
   const left = courseSide(begin, end, 0);
   const right = courseSide(begin, end, 1);
+  const rightReversed = [...right].reverse();
   ctx.save();
   // 슬로프 외곽 제방(Embankment) 3단 입체 경사면 & 그림자
-  poly(
-    ctx,
-    courseSide(begin, end, 0, -28).concat(courseSide(begin, end, 1, 28).reverse()),
-    '#2f4b505c',
-  );
-  poly(
-    ctx,
-    courseSide(begin, end, 0, -18).concat(courseSide(begin, end, 1, 18).reverse()),
-    '#5e7b7b88',
-  );
-  poly(
-    ctx,
-    courseSide(begin, end, 0, -11).concat(courseSide(begin, end, 1, 11).reverse()),
-    '#c6d7d2',
-  );
+  poly(ctx, offsetPoints(left, -28).concat(offsetPoints(rightReversed, 28)), '#2f4b505c');
+  poly(ctx, offsetPoints(left, -18).concat(offsetPoints(rightReversed, 18)), '#5e7b7b88');
+  poly(ctx, offsetPoints(left, -11).concat(offsetPoints(rightReversed, 11)), '#c6d7d2');
   ctx.beginPath();
   ctx.moveTo(left[0][0], left[0][1]);
-  for (const point of left.slice(1).concat([...right].reverse())) {
-    ctx.lineTo(point[0], point[1]);
+  for (let i = 1; i < left.length; i++) {
+    ctx.lineTo(left[i][0], left[i][1]);
+  }
+  for (let i = 0; i < rightReversed.length; i++) {
+    ctx.lineTo(rightReversed[i][0], rightReversed[i][1]);
   }
   ctx.closePath();
   ctx.clip();
@@ -735,8 +731,8 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
     }
   }
   // 트랙 양쪽 벽 안쪽으로 드리워지는 부드러운 내측 입체 음영(Inner rim AO)
-  line(ctx, courseSide(begin, end, 0, 5), '#36585c29', 10);
-  line(ctx, courseSide(begin, end, 1, -5), '#36585c22', 10);
+  line(ctx, offsetPoints(left, 5), '#36585c29', 10);
+  line(ctx, offsetPoints(right, -5), '#36585c22', 10);
   ctx.restore();
 
   // 3개 구간별 2.5D 입체 가드레일·설벽·연석 및 포스트 기둥
@@ -3057,11 +3053,20 @@ function drawDuckMember(ctx: CanvasRenderingContext2D, duck: DuckParadeMember, t
   }
 }
 
-function drawRacerLabel(ctx: CanvasRenderingContext2D, racer: Racer, x: number, y: number): void {
-  const drawY = y - racer.lift * 0.78;
-  ctx.font = '700 13px system-ui, sans-serif';
-  const chars = Array.from(racer.name);
-  let label = chars.length > 13 ? chars.slice(0, 12).join('') + '…' : racer.name;
+const LABEL_FONT = '700 13px system-ui, sans-serif';
+const MAX_LABEL_CACHE = 256;
+const labelMetricsCache = new Map<string, { label: string; width: number }>();
+
+function getRacerLabelMetrics(
+  ctx: CanvasRenderingContext2D,
+  name: string,
+): { label: string; width: number } {
+  const cached = labelMetricsCache.get(name);
+  if (cached) return cached;
+
+  ctx.font = LABEL_FONT;
+  const chars = Array.from(name);
+  let label = chars.length > 13 ? chars.slice(0, 12).join('') + '…' : name;
   for (
     let count = Math.min(chars.length, 13) - 1;
     count > 0 && ctx.measureText(label).width > 100;
@@ -3069,10 +3074,121 @@ function drawRacerLabel(ctx: CanvasRenderingContext2D, racer: Racer, x: number, 
   ) {
     label = chars.slice(0, count - 1).join('') + '…';
   }
-  const w = ctx.measureText(label).width + 12;
+  const metrics = { label, width: ctx.measureText(label).width + 12 };
+  if (labelMetricsCache.size >= MAX_LABEL_CACHE) {
+    const oldestKey = labelMetricsCache.keys().next().value;
+    if (oldestKey !== undefined) labelMetricsCache.delete(oldestKey);
+  }
+  labelMetricsCache.set(name, metrics);
+  return metrics;
+}
+
+function drawRacerLabel(ctx: CanvasRenderingContext2D, racer: Racer, x: number, y: number): void {
+  const drawY = y - racer.lift * 0.78;
+  const { label, width: w } = getRacerLabelMetrics(ctx, racer.name);
   const labelX = clamp(x, w / 2 + 3, WIDTH - w / 2 - 3);
   box(ctx, labelX - w / 2, drawY + 19, w, 18, 5, '#24443ef0');
   letter(ctx, label, labelX, drawY + 28, '#fff9e8', 13, 700);
+}
+
+const ROADSIDE_SIGNS = [
+  [1545, 0, 'gorani'],
+  [2135, 0, 'gorani'],
+  [3745, 1, 'gorani'],
+  [4715, 0, 'kickrani'],
+  [5485, 1, 'kickrani'],
+  [6355, 0, 'kickrani'],
+  [6975, 0, 'duck'],
+  [6975, 1, 'duck'],
+] as const;
+
+const isStaticCourseObstacle = (item: Obstacle): boolean =>
+  (item.type === 'peg' || item.type === 'rock' || item.type === 'barrier') &&
+  !(item.y >= FOREST_FORD.from - 40 && item.y <= FOREST_FORD.to + 40);
+
+const STATIC_COURSE_OBSTACLES = COURSE.filter(isStaticCourseObstacle);
+const DYNAMIC_COURSE_OBSTACLES = COURSE.filter(
+  item => item.type !== 'truck' && !isStaticCourseObstacle(item),
+);
+const TRUCK_OBSTACLES = COURSE.filter((item): item is RoadTruckObstacle => item.type === 'truck');
+
+const TRACK_CHUNK_HEIGHT = 512;
+const TRACK_CHUNK_PAD = 180;
+const MAX_TRACK_CHUNKS = 12;
+let cachedChunkScale = 0;
+const trackChunkCache = new Map<number, HTMLCanvasElement>();
+
+function clearTrackChunks(): void {
+  for (const canvas of trackChunkCache.values()) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  trackChunkCache.clear();
+}
+
+function getOrBakeTrackChunk(chunkIndex: number, chunkScale: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedChunkScale !== chunkScale) {
+    clearTrackChunks();
+    cachedChunkScale = chunkScale;
+  }
+  const cached = trackChunkCache.get(chunkIndex);
+  if (cached) {
+    trackChunkCache.delete(chunkIndex);
+    trackChunkCache.set(chunkIndex, cached);
+    return cached;
+  }
+  while (trackChunkCache.size >= MAX_TRACK_CHUNKS) {
+    const oldestKey = trackChunkCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = trackChunkCache.get(oldestKey);
+    if (oldest) {
+      oldest.width = 0;
+      oldest.height = 0;
+    }
+    trackChunkCache.delete(oldestKey);
+  }
+
+  const chunkTop = chunkIndex * TRACK_CHUNK_HEIGHT;
+  const chunkBottom = chunkTop + TRACK_CHUNK_HEIGHT;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(WIDTH * chunkScale);
+  canvas.height = Math.round(TRACK_CHUNK_HEIGHT * chunkScale);
+  const chunkCtx = canvas.getContext('2d', { alpha: false });
+  if (!chunkCtx) return null;
+
+  chunkCtx.setTransform(chunkScale, 0, 0, chunkScale, 0, -chunkTop * chunkScale);
+  const bakeLow = chunkTop - TRACK_CHUNK_PAD;
+  const bakeHigh = chunkBottom + TRACK_CHUNK_PAD;
+
+  chunkCtx.fillStyle = colorAt(chunkBottom).ground;
+  chunkCtx.fillRect(0, chunkTop, WIDTH, TRACK_CHUNK_HEIGHT + 1);
+  paintLandscape(chunkCtx, bakeLow, bakeHigh);
+  paintSlope(chunkCtx, bakeLow, bakeHigh);
+  drawIceRun(chunkCtx, bakeLow, bakeHigh);
+  drawSplits(chunkCtx, bakeLow, bakeHigh);
+
+  for (let index = 1; index < ZONES.length; index++) {
+    if (ZONES[index].at > bakeLow - 30 && ZONES[index].at < bakeHigh + 30) {
+      drawZone(chunkCtx, index);
+    }
+  }
+  if (bakeHigh >= FUNNEL_START && bakeLow <= FINISH + 245) {
+    drawFinish(chunkCtx);
+  }
+  for (const item of STATIC_COURSE_OBSTACLES) {
+    if (item.y + item.reach < bakeLow || item.y - item.reach - 40 > bakeHigh) continue;
+    drawObstacle(chunkCtx, item, 0, 0, null, START);
+  }
+  for (const [signY, side, kind] of ROADSIDE_SIGNS) {
+    if (signY < bakeLow - 25 || signY > bakeHigh + 40) continue;
+    const edge = trackEdges(signY)[side];
+    const signX = side === 0 ? edge - 14 : edge + 14;
+    drawRoadsideWarningSign(chunkCtx, signX, signY, kind);
+  }
+
+  trackChunkCache.set(chunkIndex, canvas);
+  return canvas;
 }
 
 function finishSpot(index: number): Point {
@@ -3080,7 +3196,7 @@ function finishSpot(index: number): Point {
 }
 
 export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: RaceState): void {
-  const { scale, ratio, height, camera, left } = view;
+  const { scale, baseScale, ratio, height, camera, left } = view;
   const low = camera - 18;
   const high = camera + height / scale + 20;
   ctx.setTransform(
@@ -3091,12 +3207,18 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
     -left * scale * ratio,
     -camera * scale * ratio,
   );
-  ctx.fillStyle = colorAt(high).ground;
-  ctx.fillRect(0, camera, WIDTH, height / scale + 1);
-  paintLandscape(ctx, low, high);
-  paintSlope(ctx, low, high);
-  drawIceRun(ctx, low, high);
-  drawSplits(ctx, low, high);
+
+  // 정적 배경·도로·구간선·정적 장애물은 오프스크린 청크 캐시에서 블리팅
+  const chunkScale = Math.min(2, Math.max(1, Math.ceil(baseScale * ratio * 2) / 2));
+  const firstChunk = Math.floor(camera / TRACK_CHUNK_HEIGHT);
+  const lastChunk = Math.floor((camera + height / scale + 1) / TRACK_CHUNK_HEIGHT);
+  for (let chunkIndex = firstChunk; chunkIndex <= lastChunk; chunkIndex++) {
+    const chunk = getOrBakeTrackChunk(chunkIndex, chunkScale);
+    if (chunk) {
+      ctx.drawImage(chunk, 0, chunkIndex * TRACK_CHUNK_HEIGHT, WIDTH, TRACK_CHUNK_HEIGHT);
+    }
+  }
+
   drawForestFord(ctx, low, high, race.time, race.phase);
   if (low < 360) {
     drawStart(
@@ -3104,30 +3226,10 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
       race.state === 'running' || race.state === 'paused' || race.state === 'finished',
     );
   }
-  for (let index = 1; index < ZONES.length; index++) {
-    if (ZONES[index].at > low - 30 && ZONES[index].at < high + 30) drawZone(ctx, index);
-  }
-  if (high >= FUNNEL_START && low <= FINISH + 245) drawFinish(ctx);
-  for (const item of COURSE) {
-    if (item.type === 'truck') continue; // 3D 덤프트럭은 레이서와 함께 Y-정렬 패스에서 렌더링
+  for (const item of DYNAMIC_COURSE_OBSTACLES) {
     const extent = item.type === 'roundabout' ? item.outerRadius + 15 : item.reach;
     if (item.y + extent < low || item.y - extent - 40 > high) continue;
     drawObstacle(ctx, item, race.time, race.phase, race.tramTriggerTime, race.farthest);
-  }
-  for (const [signY, side, kind] of [
-    [1545, 0, 'gorani'],
-    [2135, 0, 'gorani'],
-    [3745, 1, 'gorani'],
-    [4715, 0, 'kickrani'],
-    [5485, 1, 'kickrani'],
-    [6355, 0, 'kickrani'],
-    [6975, 0, 'duck'],
-    [6975, 1, 'duck'],
-  ] as const) {
-    if (signY < low - 25 || signY > high + 40) continue;
-    const edge = trackEdges(signY)[side];
-    const signX = side === 0 ? edge - 14 : edge + 14;
-    drawRoadsideWarningSign(ctx, signX, signY, kind);
   }
   const trainVisible = TRAM_CROSSING.railY + 40 >= low && TRAM_CROSSING.railY - 75 <= high;
   let trainDrawn = !trainVisible;
@@ -3140,13 +3242,13 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
     | { kind: 'truck'; y: number; truck: RoadTruckObstacle };
 
   const dynamicItems: DynamicRenderItem[] = [];
-  for (const item of COURSE) {
-    if (item.type === 'truck' && item.y + 70 >= low && item.y - 95 <= high) {
+  for (const item of TRUCK_OBSTACLES) {
+    if (item.y + 70 >= low && item.y - 95 <= high) {
       dynamicItems.push({ kind: 'truck', y: item.y, truck: item });
     }
   }
   for (const racer of race.racers) {
-    const finishIndex = race.arrivals.indexOf(racer);
+    const finishIndex = racer.finishIndex;
     let { x, y } = racer;
     if (finishIndex >= 0 && racer.time !== null) {
       const [targetX, targetY] = finishSpot(finishIndex);
@@ -3221,6 +3323,133 @@ const mapFunnel = courseSide(FUNNEL_START, FINISH, 0, 0, 16).concat(
 const [mapFordLeft, mapFordRight] = spanPoints(FOREST_FORD.from, FOREST_FORD.to, riverSpan, 12);
 const mapFord = mapFordLeft.concat(mapFordRight.reverse());
 
+const mapSplits = SPLITS.map(split => {
+  const [first, second] = spanPoints(split.from, split.to, y => splitEdges(split, y), 20);
+  return first.concat(second.reverse());
+});
+const mapMarkerYs = [...ZONES.slice(1).map(zone => zone.at), START, FINISH];
+
+let minimapStaticCache: {
+  width: number;
+  height: number;
+  ratio: number;
+  canvas: HTMLCanvasElement;
+} | null = null;
+
+function getOrBakeMinimapStatic(size: CanvasSize): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const { width, height, ratio } = size;
+  if (
+    minimapStaticCache &&
+    minimapStaticCache.width === width &&
+    minimapStaticCache.height === height &&
+    minimapStaticCache.ratio === ratio
+  ) {
+    return minimapStaticCache.canvas;
+  }
+
+  const canvas = minimapStaticCache?.canvas ?? document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
+  const mctx = canvas.getContext('2d');
+  if (!mctx) return null;
+
+  const pad = 6;
+  const mapX = (x: number): number => 2 + (x / WIDTH) * (width - 4);
+  const mapY = (y: number): number =>
+    pad + ((clamp(y, START, FINISH) - START) / (FINISH - START)) * (height - pad * 2);
+
+  mctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  mctx.clearRect(0, 0, width, height);
+
+  mapSections.forEach((section, index) => {
+    poly(
+      mctx,
+      section.map(([x, y]) => [mapX(x), mapY(y)]),
+      COLORS[index].ground,
+    );
+  });
+  poly(
+    mctx,
+    mapFunnel.map(([x, y]) => [mapX(x), mapY(y)]),
+    '#d3b569',
+  );
+  poly(
+    mctx,
+    mapFord.map(([x, y]) => [mapX(x), mapY(y)]),
+    '#83b7c4',
+  );
+  for (const splitPoly of mapSplits) {
+    poly(
+      mctx,
+      splitPoly.map(([x, y]) => [mapX(x), mapY(y)]),
+      '#233b36',
+    );
+  }
+  for (const obstacle of CHALLENGES) {
+    if (obstacle.type === 'roundabout') continue;
+    if (obstacle.type === 'tramCrossing') {
+      const ry = mapY(obstacle.railY);
+      line(
+        mctx,
+        [
+          [2, ry],
+          [width - 2, ry],
+        ],
+        '#95a39988',
+        1.2,
+      );
+      continue;
+    }
+    if (obstacle.type === 'duckCrosswalk') {
+      const dy = mapY(obstacle.y);
+      line(
+        mctx,
+        [
+          [mapX(obstacle.left), dy],
+          [mapX(obstacle.right), dy],
+        ],
+        '#f4f2e2b8',
+        1.4,
+      );
+      continue;
+    }
+    const center = trackCenter(obstacle.y);
+    line(
+      mctx,
+      [
+        [mapX(center - 21), mapY(obstacle.y)],
+        [mapX(center + 21), mapY(obstacle.y)],
+      ],
+      '#f3d083',
+      1.3,
+    );
+  }
+  ellipse(
+    mctx,
+    mapX(ROUNDABOUT.x),
+    mapY(ROUNDABOUT.y),
+    mapX(ROUNDABOUT.x + ROUNDABOUT.islandRadius) - mapX(ROUNDABOUT.x),
+    mapY(ROUNDABOUT.y + ROUNDABOUT.islandRadius) - mapY(ROUNDABOUT.y),
+    '#233b36',
+  );
+  for (const markerY of mapMarkerYs) {
+    const [left, right] = trackEdges(markerY);
+    line(
+      mctx,
+      [
+        [mapX(left), mapY(markerY)],
+        [mapX(right), mapY(markerY)],
+      ],
+      '#e3f3e2a0',
+      1,
+    );
+  }
+
+  minimapStaticCache = { width, height, ratio, canvas };
+  return canvas;
+}
+
 export function drawMinimap(
   ctx: CanvasRenderingContext2D,
   size: CanvasSize,
@@ -3236,115 +3465,55 @@ export function drawMinimap(
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
-  mapSections.forEach((section, index) => {
-    poly(
-      ctx,
-      section.map(([x, y]) => [mapX(x), mapY(y)]),
-      COLORS[index].ground,
-    );
-  });
-  poly(
-    ctx,
-    mapFunnel.map(([x, y]) => [mapX(x), mapY(y)]),
-    '#d3b569',
-  );
-  poly(
-    ctx,
-    mapFord.map(([x, y]) => [mapX(x), mapY(y)]),
-    '#83b7c4',
-  );
-  for (const split of SPLITS) {
-    const [first, second] = spanPoints(split.from, split.to, y => splitEdges(split, y), 20);
-    poly(
-      ctx,
-      first.concat(second.reverse()).map(([x, y]) => [mapX(x), mapY(y)]),
-      '#233b36',
-    );
+  const staticLayer = getOrBakeMinimapStatic(size);
+  if (staticLayer) {
+    ctx.drawImage(staticLayer, 0, 0, width, height);
   }
-  for (const obstacle of CHALLENGES) {
-    if (obstacle.type === 'roundabout') continue;
-    if (obstacle.type === 'tramCrossing') {
-      const status = tramCrossingState(
-        obstacle,
-        race.time,
-        race.phase,
-        race.tramTriggerTime,
-        race.farthest,
-      );
-      const ry = mapY(obstacle.railY);
+
+  // 동적 기차 위치
+  const tramStatus = tramCrossingState(
+    TRAM_CROSSING,
+    race.time,
+    race.phase,
+    race.tramTriggerTime,
+    race.farthest,
+  );
+  if (tramStatus.tram) {
+    const ry = mapY(TRAM_CROSSING.railY);
+    const tx0 = clamp(mapX(tramStatus.tram.x - TRAM_CROSSING.tramLength), 2, width - 2);
+    const tx1 = clamp(mapX(tramStatus.tram.x + TRAM_CROSSING.tramLength), 2, width - 2);
+    if (tx1 > tx0) {
       line(
         ctx,
         [
-          [2, ry],
-          [width - 2, ry],
+          [tx0, ry],
+          [tx1, ry],
         ],
-        '#95a39988',
-        1.2,
+        '#ff8a75',
+        2.2,
       );
-      if (status.tram) {
-        const tx0 = clamp(mapX(status.tram.x - obstacle.tramLength), 2, width - 2);
-        const tx1 = clamp(mapX(status.tram.x + obstacle.tramLength), 2, width - 2);
-        if (tx1 > tx0) {
-          line(
-            ctx,
-            [
-              [tx0, ry],
-              [tx1, ry],
-            ],
-            '#ff8a75',
-            2.2,
-          );
-        }
-      }
-      continue;
     }
-    if (obstacle.type === 'duckCrosswalk') {
-      const dy = mapY(obstacle.y);
-      line(
-        ctx,
-        [
-          [mapX(obstacle.left), dy],
-          [mapX(obstacle.right), dy],
-        ],
-        '#f4f2e2b8',
-        1.4,
-      );
-      const { ducks } = duckCrosswalkState(
-        obstacle,
-        race.time,
-        race.phase,
-        race.duckTriggerTime,
-        race.farthest,
-      );
-      for (const duck of ducks) {
-        if (duck.x < obstacle.left - 18 || duck.x > obstacle.right + 18) continue;
-        dot(ctx, mapX(duck.x), dy, duck.kind === 'duckMom' ? 2.1 : 1.5, '#f6d458');
-      }
-      continue;
-    }
-    const center = trackCenter(obstacle.y);
-    line(
-      ctx,
-      [
-        [mapX(center - 21), mapY(obstacle.y)],
-        [mapX(center + 21), mapY(obstacle.y)],
-      ],
-      '#f3d083',
-      1.3,
-    );
   }
-  const { x, y, islandRadius, length } = ROUNDABOUT;
+
+  // 동적 오리 행렬 위치
+  const duckDy = mapY(DUCK_CROSSWALK.y);
+  const { ducks } = duckCrosswalkState(
+    DUCK_CROSSWALK,
+    race.time,
+    race.phase,
+    race.duckTriggerTime,
+    race.farthest,
+  );
+  for (const duck of ducks) {
+    if (duck.x < DUCK_CROSSWALK.left - 18 || duck.x > DUCK_CROSSWALK.right + 18) continue;
+    dot(ctx, mapX(duck.x), duckDy, duck.kind === 'duckMom' ? 2.1 : 1.5, '#f6d458');
+  }
+
+  // 회전교차로 회전 팔
+  const { x, y, length } = ROUNDABOUT;
   const angle = roundaboutAngle(race.time, race.phase);
   const dx = Math.cos(angle) * length;
   const dy = Math.sin(angle) * length;
-  ellipse(
-    ctx,
-    mapX(x),
-    mapY(y),
-    mapX(x + islandRadius) - mapX(x),
-    mapY(y + islandRadius) - mapY(y),
-    '#233b36',
-  );
   line(
     ctx,
     [
@@ -3354,18 +3523,6 @@ export function drawMinimap(
     '#f3d083',
     1.2,
   );
-  for (const markerY of [...ZONES.slice(1).map(zone => zone.at), START, FINISH]) {
-    const [left, right] = trackEdges(markerY);
-    line(
-      ctx,
-      [
-        [mapX(left), mapY(markerY)],
-        [mapX(right), mapY(markerY)],
-      ],
-      '#e3f3e2a0',
-      1,
-    );
-  }
 
   const left = mapX(view.left);
   const right = mapX(view.left + view.width / view.scale);

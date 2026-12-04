@@ -127,7 +127,13 @@ const trail: readonly [number, number, number][] = [
 const summitX = trail[0][1];
 
 function downhillEdges(y: number): [number, number] {
-  const next = trail.findIndex(([height]) => height >= y);
+  let next = -1;
+  for (let i = 0; i < trail.length; i++) {
+    if (trail[i][0] >= y) {
+      next = i;
+      break;
+    }
+  }
   if (next <= 0) return [summitX - trail[0][2], summitX + trail[0][2]];
   const [fromY, fromX, fromWidth] = trail[next - 1];
   const [toY, toX, toWidth] = trail[next];
@@ -807,6 +813,7 @@ export function makeRacers(
       breed: identity.breed,
       heading: idleTurn,
       time: null,
+      finishIndex: -1,
       impact: -5,
       highY: y,
       advancedAt: 0,
@@ -861,6 +868,38 @@ function collideArms(
   return impact;
 }
 
+interface StepObstacleCache {
+  tram?: TramCrossingStatus;
+  duck?: DuckCrosswalkStatus;
+  roundaboutCos?: number;
+  roundaboutSin?: number;
+  logs: Map<RollingLogObstacle, { x: number; vx: number }>;
+  snowballs: Map<SnowballObstacle, { x: number; y: number; vx: number; vy: number }>;
+  crossings: Map<CrossingObstacle, GateArm[]>;
+  bridgeGates: Map<BridgeGateObstacle, { open: number; tip: number }>;
+}
+
+const stepCache: StepObstacleCache = {
+  logs: new Map(),
+  snowballs: new Map(),
+  crossings: new Map(),
+  bridgeGates: new Map(),
+};
+
+function resetStepCache(): void {
+  stepCache.tram = undefined;
+  stepCache.duck = undefined;
+  stepCache.roundaboutCos = undefined;
+  stepCache.roundaboutSin = undefined;
+  stepCache.logs.clear();
+  stepCache.snowballs.clear();
+  stepCache.crossings.clear();
+  stepCache.bridgeGates.clear();
+}
+
+const activeRacersBuffer: Racer[] = [];
+const previousYBuffer: number[] = [];
+
 function collideObstacle(
   racer: Racer,
   obstacle: Obstacle,
@@ -877,7 +916,11 @@ function collideObstacle(
     return collide(racer, obstacle.x, obstacle.y, obstacle.radius, 0, 0, 0.43);
   }
   if (obstacle.type === 'log') {
-    const motion = logMotion(obstacle, time, phase);
+    let motion = stepCache.logs.get(obstacle);
+    if (!motion) {
+      motion = logMotion(obstacle, time, phase);
+      stepCache.logs.set(obstacle, motion);
+    }
     const nearestX = clamp(racer.x, motion.x - obstacle.length, motion.x + obstacle.length);
     const impact = collide(racer, nearestX, obstacle.y, obstacle.radius, motion.vx, 0, 0.3);
     if (impact > 0 && nearestX === racer.x) {
@@ -886,16 +929,26 @@ function collideObstacle(
     return impact;
   }
   if (obstacle.type === 'snowball') {
-    const motion = snowMotion(obstacle, time, phase);
+    let motion = stepCache.snowballs.get(obstacle);
+    if (!motion) {
+      motion = snowMotion(obstacle, time, phase);
+      stepCache.snowballs.set(obstacle, motion);
+    }
     return collide(racer, motion.x, motion.y, obstacle.radius, motion.vx, motion.vy, 0.51);
   }
   if (obstacle.type === 'crossing') {
     const closestY = clamp(racer.y, obstacle.y - obstacle.island, obstacle.y + obstacle.island);
     const impact = collide(racer, obstacle.x, closestY, 12, 0, 0, 0.17);
-    return Math.max(impact, collideArms(racer, obstacle, crossingArms(obstacle, time, phase)));
+    let arms = stepCache.crossings.get(obstacle);
+    if (!arms) {
+      arms = crossingArms(obstacle, time, phase);
+      stepCache.crossings.set(obstacle, arms);
+    }
+    return Math.max(impact, collideArms(racer, obstacle, arms));
   }
   if (obstacle.type === 'tramCrossing') {
-    const { tram } = tramCrossingState(obstacle, time, phase, tramTriggerTime, farthestY);
+    stepCache.tram ??= tramCrossingState(obstacle, time, phase, tramTriggerTime, farthestY);
+    const { tram } = stepCache.tram;
     if (!tram) return 0;
     const closestX = clamp(racer.x, tram.x - obstacle.tramLength, tram.x + obstacle.tramLength);
     const impact = collide(racer, closestX, obstacle.railY, obstacle.tramRadius, tram.vx, 0, 0.46);
@@ -910,7 +963,8 @@ function collideObstacle(
     return 0;
   }
   if (obstacle.type === 'duckCrosswalk') {
-    const { ducks } = duckCrosswalkState(obstacle, time, phase, duckTriggerTime, farthestY);
+    stepCache.duck ??= duckCrosswalkState(obstacle, time, phase, duckTriggerTime, farthestY);
+    const { ducks } = stepCache.duck;
     let maxImpact = 0;
     for (const duck of ducks) {
       // 도로 연석 안쪽(횡단보도 위)을 건너는 오리들과 충돌 판정
@@ -935,11 +989,15 @@ function collideObstacle(
     return maxImpact;
   }
   if (obstacle.type === 'bridgeGate') {
-    const { open, tip } = bridgeArm(obstacle, time, phase);
-    if (open === 1) return 0;
+    let arm = stepCache.bridgeGates.get(obstacle);
+    if (!arm) {
+      arm = bridgeArm(obstacle, time, phase);
+      stepCache.bridgeGates.set(obstacle, arm);
+    }
+    if (arm.open === 1) return 0;
     return collide(
       racer,
-      clamp(racer.x, obstacle.post, tip),
+      clamp(racer.x, obstacle.post, arm.tip),
       obstacle.y,
       obstacle.radius,
       0,
@@ -951,10 +1009,21 @@ function collideObstacle(
   const islandHit = rotating
     ? collide(racer, obstacle.x, obstacle.y, obstacle.islandRadius, 0, 0, 0.21)
     : 0;
-  const angle = rotating ? roundaboutAngle(time, phase) : obstacle.angle;
+  let cos: number;
+  let sin: number;
+  if (rotating) {
+    if (stepCache.roundaboutCos === undefined || stepCache.roundaboutSin === undefined) {
+      const angle = roundaboutAngle(time, phase);
+      stepCache.roundaboutCos = Math.cos(angle);
+      stepCache.roundaboutSin = Math.sin(angle);
+    }
+    cos = stepCache.roundaboutCos;
+    sin = stepCache.roundaboutSin;
+  } else {
+    cos = Math.cos(obstacle.angle);
+    sin = Math.sin(obstacle.angle);
+  }
   const spin = rotating ? obstacle.spin : 0;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
   const extent = clamp(
     (racer.x - obstacle.x) * cos + (racer.y - obstacle.y) * sin,
     -obstacle.length,
@@ -1258,8 +1327,18 @@ function stepRoamers(
 
 export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): Racer[] {
   const { racers, roamers, time, phase } = race;
-  const active = racers.filter(racer => racer.time === null);
-  const previousY = active.map(racer => racer.y);
+  resetStepCache();
+  activeRacersBuffer.length = 0;
+  previousYBuffer.length = 0;
+  for (let i = 0; i < racers.length; i++) {
+    const racer = racers[i];
+    if (racer.time === null) {
+      activeRacersBuffer.push(racer);
+      previousYBuffer.push(racer.y);
+    }
+  }
+  const active = activeRacersBuffer;
+  const previousY = previousYBuffer;
   const current = fordFlow(time, phase);
 
   stepRoamers(roamers, active);

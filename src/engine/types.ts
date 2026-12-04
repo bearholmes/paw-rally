@@ -236,6 +236,7 @@ export interface Racer {
   breed: PetBreed;
   heading: number;
   time: number | null;
+  finishIndex: number;
   impact: number;
   highY: number;
   advancedAt: number;

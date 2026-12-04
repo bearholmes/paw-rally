@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { RefObject } from 'react';
 import type { RaceStatus } from '../engine';
 import { PlayIcon, ShuffleIcon, TrashIcon } from './Icons';
@@ -15,7 +16,7 @@ interface SetupPanelProps {
   onStart: () => void;
 }
 
-export function SetupPanel({
+export const SetupPanel = memo(function SetupPanel({
   entryText,
   entryCount,
   entryError,
@@ -100,4 +101,4 @@ export function SetupPanel({
       </button>
     </section>
   );
-}
+});

@@ -104,10 +104,6 @@ export class PawRallyEngine {
 
   constructor(initialNames: string[] = []) {
     ensureStrollerAssetsLoaded();
-    this.unsubscribeSprites = subscribeStrollerAssets(() => {
-      this.needsPaint = true;
-      this.emitSnapshot();
-    });
     this.setRacers(initialNames, false);
     this.snapshot = this.buildSnapshot();
   }
@@ -119,13 +115,17 @@ export class PawRallyEngine {
     this.trackContext = trackCanvas.getContext('2d', { alpha: false });
     this.minimapContext = minimapCanvas.getContext('2d');
 
+    this.unsubscribeSprites = subscribeStrollerAssets(() => {
+      this.requestPaint();
+      this.emitSnapshot();
+    });
+
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(trackCanvas);
     this.resizeObserver.observe(minimapCanvas);
 
     this.handleResize();
-    this.lastTick = 0;
-    this.rafId = requestAnimationFrame(this.animate);
+    this.requestPaint();
   }
 
   detach(): void {
@@ -133,6 +133,9 @@ export class PawRallyEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.lastTick = 0;
+    this.unsubscribeSprites?.();
+    this.unsubscribeSprites = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.trackCanvas = null;
@@ -163,7 +166,6 @@ export class PawRallyEngine {
   setPreviewRacers(names: string[]): void {
     if (this.race.state !== 'ready') return;
     this.inspectY = null;
-    this.previewSeed = Math.floor(Math.random() * 0xffffffff);
     this.setRacers(names, false);
     this.emitSnapshot();
   }
@@ -187,6 +189,7 @@ export class PawRallyEngine {
     this.countdownDigit = '3';
     this.sound.tone(440, 0.12, 0.05);
     this.emitSnapshot();
+    this.requestPaint();
   }
 
   reset(names: string[]): void {
@@ -205,6 +208,7 @@ export class PawRallyEngine {
     this.race.state = this.race.state === 'running' ? 'paused' : 'running';
     this.race.accumulator = 0;
     this.emitSnapshot();
+    this.requestPaint();
   }
 
   setZoom(multiplier: number): void {
@@ -229,7 +233,7 @@ export class PawRallyEngine {
       this.showPodium = false;
       this.emitSnapshot();
     }
-    this.needsPaint = true;
+    this.requestPaint();
   }
 
   async toggleSound(): Promise<void> {
@@ -252,10 +256,24 @@ export class PawRallyEngine {
       this.race.racers.map(racer => [racer.id, { position: null, upUntil: 0 }]),
     );
     this.positionSummit();
-    this.needsPaint = true;
+    this.requestPaint();
   }
 
-  private positionSummit(): void {
+  private scheduleFrame(): void {
+    if (this.rafId !== null || !this.trackContext || !this.minimapContext) return;
+    this.lastTick = 0;
+    this.rafId = requestAnimationFrame(this.animate);
+  }
+
+  private requestPaint(): void {
+    this.needsPaint = true;
+    this.scheduleFrame();
+  }
+
+  private positionSummit(): boolean {
+    const prevScale = this.view.scale;
+    const prevLeft = this.view.left;
+    const prevCamera = this.view.camera;
     this.view.scale = this.view.baseScale;
     this.view.left = clamp(
       trackCenter(START) - this.view.width / this.view.scale / 2,
@@ -263,12 +281,17 @@ export class PawRallyEngine {
       Math.max(0, WIDTH - this.view.width / this.view.scale),
     );
     this.view.camera = clamp(START - (this.view.height / this.view.scale) * 0.57, START_CAMERA, 70);
+    return (
+      this.view.scale !== prevScale ||
+      this.view.left !== prevLeft ||
+      this.view.camera !== prevCamera
+    );
   }
 
   private applyZoom(): void {
     this.view.baseScale = (this.view.width / BASE_VIEW_WIDTH) * this.zoomMultiplier;
     this.moveCamera(0, true);
-    this.needsPaint = true;
+    this.requestPaint();
   }
 
   private resizeCanvas(element: HTMLCanvasElement, dimensions: CanvasSize): void {
@@ -298,8 +321,7 @@ export class PawRallyEngine {
       return false;
     }
     if ((this.race.state === 'ready' && !inspecting) || this.race.state === 'countdown') {
-      this.positionSummit();
-      return true;
+      return this.positionSummit();
     }
 
     if (inspecting && this.inspectY !== null) {
@@ -440,6 +462,7 @@ export class PawRallyEngine {
       this.race.accumulator -= STEP;
       const results = stepRace(this.race, this.handleImpact);
       for (const result of results) {
+        result.finishIndex = this.race.arrivals.length;
         this.race.arrivals.push(result);
         const position = this.race.arrivals.length;
         this.sound.tone(position === 1 ? 720 : 490, 0.17, 0.055);
@@ -455,10 +478,14 @@ export class PawRallyEngine {
       }
     }
 
-    const active = this.race.racers
-      .filter(racer => racer.time === null)
-      .sort((a, b) => b.y - a.y || a.id - b.id);
-    this.race.leader = active[0] ?? this.race.arrivals[0] ?? null;
+    let leader: Racer | null = null;
+    for (const racer of this.race.racers) {
+      if (racer.time !== null) continue;
+      if (leader === null || racer.y > leader.y || (racer.y === leader.y && racer.id < leader.id)) {
+        leader = racer;
+      }
+    }
+    this.race.leader = leader ?? this.race.arrivals[0] ?? null;
     const frontY = this.race.arrivals.length ? FINISH : (this.race.leader?.y ?? START);
     this.race.farthest = Math.max(this.race.farthest, frontY);
   }
@@ -551,6 +578,7 @@ export class PawRallyEngine {
   }
 
   private animate = (now: number): void => {
+    this.rafId = null;
     const delta = this.lastTick ? clamp((now - this.lastTick) / 1000, 0, 0.06) : 0;
     this.lastTick = now;
 
@@ -580,7 +608,8 @@ export class PawRallyEngine {
       }
     }
 
-    if (this.moveCamera(delta)) {
+    const cameraMoved = this.moveCamera(delta);
+    if (cameraMoved) {
       this.needsPaint = true;
     }
 
@@ -590,6 +619,12 @@ export class PawRallyEngine {
       this.needsPaint = false;
     }
 
-    this.rafId = requestAnimationFrame(this.animate);
+    const keepRunning =
+      this.race.state === 'countdown' || this.race.state === 'running' || cameraMoved;
+    if (keepRunning && this.trackContext && this.minimapContext) {
+      this.rafId = requestAnimationFrame(this.animate);
+    } else {
+      this.lastTick = 0;
+    }
   };
 }

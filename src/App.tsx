@@ -26,6 +26,7 @@ export function App() {
   const resetButtonRef = useRef<HTMLButtonElement | null>(null);
   const rankingListRef = useRef<HTMLOListElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
 
   const [engine] = useState(() => new PawRallyEngine(sanitizePreviewNames(parseNames(entryText))));
 
@@ -40,7 +41,7 @@ export function App() {
     }
     return () => {
       unsubscribe();
-      engine.detach();
+      engine.dispose();
     };
   }, [engine]);
 
@@ -49,25 +50,40 @@ export function App() {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
     };
   }, []);
 
   const updateEntries = useCallback(
-    (nextText: string, revalidateIfError = true) => {
+    (nextText: string, revalidateIfError = true, immediate = false) => {
       setEntryText(nextText);
-      saveEntries(nextText);
       const names = parseNames(nextText);
       if (revalidateIfError && entryError) {
         setEntryError(validateNames(names));
       }
-      engine.setPreviewRacers(sanitizePreviewNames(names));
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      if (immediate) {
+        saveEntries(nextText);
+        engine.setPreviewRacers(sanitizePreviewNames(names));
+      } else {
+        previewTimerRef.current = window.setTimeout(() => {
+          previewTimerRef.current = null;
+          saveEntries(nextText);
+          engine.setPreviewRacers(sanitizePreviewNames(names));
+        }, 140);
+      }
     },
     [engine, entryError],
   );
 
   const handleChangeEntry = useCallback(
     (value: string) => {
-      updateEntries(value, true);
+      updateEntries(value, true, false);
     },
     [updateEntries],
   );
@@ -80,21 +96,26 @@ export function App() {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    updateEntries(shuffled.join('\n'), true);
+    updateEntries(shuffled.join('\n'), true, true);
   }, [entryText, updateEntries]);
 
   const handleFillSampleEntries = useCallback(() => {
     setEntryError('');
-    updateEntries(DEFAULT_NAMES.join('\n'), false);
+    updateEntries(DEFAULT_NAMES.join('\n'), false, true);
   }, [updateEntries]);
 
   const handleClearEntries = useCallback(() => {
     setEntryError('');
-    updateEntries('', false);
+    updateEntries('', false, true);
     textareaRef.current?.focus();
   }, [updateEntries]);
 
   const handleStart = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+      saveEntries(entryText);
+    }
     const names = parseNames(entryText);
     const error = validateNames(names);
     setEntryError(error);
@@ -110,6 +131,11 @@ export function App() {
   }, [engine, entryText]);
 
   const handleReset = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+      saveEntries(entryText);
+    }
     const names = parseNames(entryText);
     if (entryError) {
       setEntryError(validateNames(names));
@@ -131,12 +157,11 @@ export function App() {
   }, [engine]);
 
   const handleCopyResults = useCallback(() => {
-    if (!snapshot.rankings.length) return;
+    const { rankings } = engine.getSnapshot();
+    if (!rankings.length) return;
     const lines = [
       'PAW RALLY 추첨 결과',
-      ...snapshot.rankings.map(
-        entry => `${entry.position ?? '-'}위 ${entry.name} (${entry.metaText})`,
-      ),
+      ...rankings.map(entry => `${entry.position ?? '-'}위 ${entry.name} (${entry.metaText})`),
     ];
     const text = lines.join('\n');
 
@@ -156,7 +181,7 @@ export function App() {
         .then(markCopied)
         .catch(() => {});
     }
-  }, [snapshot.rankings]);
+  }, [engine]);
 
   const handleInspectMinimap = useCallback(
     (localY: number) => {

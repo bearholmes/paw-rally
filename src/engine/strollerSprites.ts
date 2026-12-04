@@ -110,8 +110,10 @@ interface BakedTrainSprites {
 interface VariantAtlas {
   strip: HTMLCanvasElement;
   atlas: HTMLCanvasElement; // (TILE_W * ANGLE_STEPS) x (TILE_H * SWAY_FRAMES)
-  portraitUrl: string;
 }
+
+const MAX_VARIANT_CACHE = 48;
+const MAX_PORTRAIT_CACHE = 96;
 
 let loadedAssets: LoadedAssets | null = null;
 let bakedTrain: BakedTrainSprites | null = null;
@@ -120,6 +122,7 @@ const roamerAtlasCache = new Map<HazardSpriteKind, HTMLCanvasElement>();
 let loadStarted = false;
 const readyListeners = new Set<() => void>();
 const variantCache = new Map<string, VariantAtlas>();
+const portraitCache = new Map<string, string>();
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -229,7 +232,8 @@ export function ensureStrollerAssetsLoaded(): void {
       },
     )
     .catch(() => {
-      // 이미지 디코딩 실패 시 폴백 렌더러 유지
+      // 이미지 디코딩 실패 시 재시도 가능하도록 플래그 해제 후 폴백 렌더러 유지
+      loadStarted = false;
     });
 }
 
@@ -295,11 +299,19 @@ function buildCompositeStrip(
 /**
  * 완성된 스택 알파 바깥에 단 1회 1px 다크 아웃라인을 입힌다 (SKILL.md: Outline once, never per slice).
  */
-function applyOuterOutline(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+function applyOuterOutline(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  reusableOut?: ImageData,
+): void {
   const srcImage = ctx.getImageData(0, 0, width, height);
   const src = srcImage.data;
-  const outImage = ctx.createImageData(width, height);
+  const outImage = reusableOut ?? ctx.createImageData(width, height);
   const dst = outImage.data;
+  if (reusableOut) {
+    dst.fill(0);
+  }
 
   for (let y = 0; y < height; y++) {
     const row = y * width;
@@ -355,18 +367,43 @@ function drawRawStackToBuffer(
   }
 }
 
+let portraitBuffer: HTMLCanvasElement | null = null;
+let portraitCtx: CanvasRenderingContext2D | null = null;
+let portraitOutImage: ImageData | null = null;
+
 function buildPortraitDataUrl(strip: HTMLCanvasElement): string {
   const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return '';
+  if (!portraitBuffer && typeof document !== 'undefined') {
+    portraitBuffer = document.createElement('canvas');
+    portraitBuffer.width = size;
+    portraitBuffer.height = size;
+    portraitCtx = portraitBuffer.getContext('2d', { willReadFrequently: true });
+    if (portraitCtx) {
+      portraitOutImage = portraitCtx.createImageData(size, size);
+    }
+  }
+  if (!portraitBuffer || !portraitCtx) return '';
 
+  portraitCtx.clearRect(0, 0, size, size);
   // 대표 3/4 컨셉뷰 각도(-36°)로 개모차 옆면·앞발·스카프·얼굴·큰 귀까지 잘림 없이 담아낸다.
-  drawRawStackToBuffer(ctx, strip, size * 0.5, 52, (-36 * Math.PI) / 180, 0.8, 0);
-  applyOuterOutline(ctx, size, size);
-  return canvas.toDataURL('image/png');
+  drawRawStackToBuffer(portraitCtx, strip, size * 0.5, 52, (-36 * Math.PI) / 180, 0.8, 0);
+  applyOuterOutline(portraitCtx, size, size, portraitOutImage ?? undefined);
+  return portraitBuffer.toDataURL('image/png');
+}
+
+function evictOldestVariantIfNeeded(): void {
+  while (variantCache.size >= MAX_VARIANT_CACHE) {
+    const oldestKey = variantCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = variantCache.get(oldestKey);
+    if (oldest) {
+      oldest.atlas.width = 0;
+      oldest.atlas.height = 0;
+      oldest.strip.width = 0;
+      oldest.strip.height = 0;
+    }
+    variantCache.delete(oldestKey);
+  }
 }
 
 function getOrBakeVariant(breed: PetBreed, color: string): VariantAtlas | null {
@@ -376,7 +413,14 @@ function getOrBakeVariant(breed: PetBreed, color: string): VariantAtlas | null {
   }
   const key = `${breed}:${color.toLowerCase()}`;
   const cached = variantCache.get(key);
-  if (cached) return cached;
+  if (cached) {
+    // LRU 갱신
+    variantCache.delete(key);
+    variantCache.set(key, cached);
+    return cached;
+  }
+
+  evictOldestVariantIfNeeded();
 
   const strip = buildCompositeStrip(loadedAssets, breed, color);
   const atlasW = TILE_W * ANGLE_STEPS;
@@ -403,29 +447,65 @@ function getOrBakeVariant(breed: PetBreed, color: string): VariantAtlas | null {
   const variant: VariantAtlas = {
     strip,
     atlas,
-    portraitUrl: buildPortraitDataUrl(strip),
   };
   variantCache.set(key, variant);
   return variant;
 }
 
 export function getStrollerPortraitUrl(breed: PetBreed, color: string): string | null {
-  const variant = getOrBakeVariant(breed, color);
-  return variant ? variant.portraitUrl : null;
+  if (!loadedAssets) {
+    ensureStrollerAssetsLoaded();
+    return null;
+  }
+  const key = `${breed}:${color.toLowerCase()}`;
+  const cachedUrl = portraitCache.get(key);
+  if (cachedUrl !== undefined) {
+    portraitCache.delete(key);
+    portraitCache.set(key, cachedUrl);
+    return cachedUrl;
+  }
+
+  // 아틀라스 전체(64프레임)를 굽지 않고 초상화 1프레임만 경량 생성
+  const existingVariant = variantCache.get(key);
+  const strip = existingVariant
+    ? existingVariant.strip
+    : buildCompositeStrip(loadedAssets, breed, color);
+  const url = buildPortraitDataUrl(strip);
+  if (!existingVariant) {
+    strip.width = 0;
+    strip.height = 0;
+  }
+
+  if (portraitCache.size >= MAX_PORTRAIT_CACHE) {
+    const oldestKey = portraitCache.keys().next().value;
+    if (oldestKey !== undefined) portraitCache.delete(oldestKey);
+  }
+  portraitCache.set(key, url);
+  return url;
 }
 
 // 점프 중인 레이서를 위한 재사용 오프스크린 버퍼
 let airborneBuffer: HTMLCanvasElement | null = null;
 let airborneCtx: CanvasRenderingContext2D | null = null;
+let airborneOutImage: ImageData | null = null;
 
-function getAirborneBuffer(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+function getAirborneBuffer(): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  outImage: ImageData;
+} | null {
   if (!airborneBuffer && typeof document !== 'undefined') {
     airborneBuffer = document.createElement('canvas');
     airborneBuffer.width = TILE_W;
     airborneBuffer.height = TILE_H;
     airborneCtx = airborneBuffer.getContext('2d', { willReadFrequently: true });
+    if (airborneCtx) {
+      airborneOutImage = airborneCtx.createImageData(TILE_W, TILE_H);
+    }
   }
-  return airborneBuffer && airborneCtx ? { canvas: airborneBuffer, ctx: airborneCtx } : null;
+  return airborneBuffer && airborneCtx && airborneOutImage
+    ? { canvas: airborneBuffer, ctx: airborneCtx, outImage: airborneOutImage }
+    : null;
 }
 
 /**
@@ -472,7 +552,7 @@ export function drawStackedStroller(
         sway,
         pitchTilt,
       );
-      applyOuterOutline(air.ctx, TILE_W, TILE_H);
+      applyOuterOutline(air.ctx, TILE_W, TILE_H, air.outImage);
       ctx.drawImage(air.canvas, destX, destY, drawW, drawH);
       ctx.imageSmoothingEnabled = prevSmoothing;
       return true;
