@@ -105,7 +105,7 @@ const trail: readonly [number, number, number][] = [
   [2160, 336, 176],
   [2450, 695, 180],
   [2665, 392, 174],
-  [2840, 446, 174],
+  [2840, 444, 174],
   [3120, 376, 168],
   [3560, 712, 166],
   [3990, 368, 180],
@@ -113,7 +113,7 @@ const trail: readonly [number, number, number][] = [
   [4890, 356, 186],
   [5210, 700, 182],
   [5475, 388, 174],
-  [5740, 452, 174],
+  [5740, 458, 174],
   [5960, 445, 174],
   [6210, 705, 175],
   [6445, WIDTH / 2, 204],
@@ -340,42 +340,43 @@ function roadTruck(y: number): RoadTruckObstacle {
   };
 }
 
-function worksiteSideObstacle<T extends UnplacedSmallObstacle>(obstacle: T): T & { x: number } {
-  const verticalExtent =
-    obstacle.type === 'barrier'
-      ? Math.abs(Math.sin(obstacle.angle)) * obstacle.length + obstacle.radius
-      : obstacle.radius;
-  const horizontalExtent =
-    obstacle.type === 'barrier'
-      ? Math.abs(Math.cos(obstacle.angle)) * obstacle.length + obstacle.radius
-      : obstacle.radius;
-  const [laneLeft, laneRight] = laneEdges(SPLITS[1], obstacle.y, -1);
-  const desiredX = laneLeft + (laneRight - laneLeft) * obstacle.lane;
-  const edges = [-1, -0.5, 0, 0.5, 1].map(factor =>
-    laneEdges(
-      SPLITS[1],
-      clamp(
-        obstacle.y + factor * (verticalExtent + RADIUS),
-        SPLITS[1].from + 10,
-        SPLITS[1].to - 10,
+function splitLaneObstacle<T extends UnplacedSmallObstacle>(
+  splitIndex: 0 | 1,
+  side: -1 | 1,
+): (obstacle: T) => T & { x: number } {
+  return obstacle => {
+    const split = SPLITS[splitIndex];
+    const verticalExtent =
+      obstacle.type === 'barrier'
+        ? Math.abs(Math.sin(obstacle.angle)) * obstacle.length + obstacle.radius
+        : obstacle.radius;
+    const horizontalExtent =
+      obstacle.type === 'barrier'
+        ? Math.abs(Math.cos(obstacle.angle)) * obstacle.length + obstacle.radius
+        : obstacle.radius;
+    const [laneLeft, laneRight] = laneEdges(split, obstacle.y, side);
+    const desiredX = laneLeft + (laneRight - laneLeft) * obstacle.lane;
+    const edges = [-1, -0.5, 0, 0.5, 1].map(factor =>
+      laneEdges(
+        split,
+        clamp(obstacle.y + factor * (verticalExtent + RADIUS), split.from + 10, split.to - 10),
+        side,
       ),
-      -1,
-    ),
-  );
-  const left = Math.max(...edges.map(([x]) => x));
-  const right = Math.min(...edges.map(([, x]) => x));
-  const clearance = RADIUS * 2 + 12;
-  const minX = left + horizontalExtent + 10;
-  const maxX = right - horizontalExtent - 10;
-  // 한쪽 벽에 너무 붙지 않으면서 반대쪽에 최소 통과 폭(clearance)을 확보한다.
-  const clampedX = clamp(desiredX, minX, maxX);
-  if (
-    clampedX - horizontalExtent - left < clearance &&
-    right - (clampedX + horizontalExtent) < clearance
-  ) {
-    return { ...obstacle, x: (left + right) / 2 };
-  }
-  return { ...obstacle, x: clampedX };
+    );
+    const left = Math.max(...edges.map(([x]) => x));
+    const right = Math.min(...edges.map(([, x]) => x));
+    const clearance = RADIUS * 2 + 12;
+    const minX = left + horizontalExtent + 10;
+    const maxX = right - horizontalExtent - 10;
+    const clampedX = clamp(desiredX, minX, maxX);
+    if (
+      clampedX - horizontalExtent - left < clearance &&
+      right - (clampedX + horizontalExtent) < clearance
+    ) {
+      return { ...obstacle, x: (left + right) / 2 };
+    }
+    return { ...obstacle, x: clampedX };
+  };
 }
 
 function keepPassable<T extends UnplacedSmallObstacle>(obstacle: T): T & { x: number } {
@@ -415,8 +416,6 @@ const smallObstacles: Obstacle[] = [
   peg(0.24, 2320, 'coral', 13),
   rock(0.76, 2535, 25),
   peg(0.26, 2735, 'blue', 12),
-  rock(0.77, 2955, 22),
-  peg(0.77, 3155, 'blue', 11),
   rock(0.68, 3475, 29),
   rock(0.27, 3555, 25),
   rock(0.57, 3615, 20),
@@ -432,14 +431,21 @@ const smallObstacles: Obstacle[] = [
   peg(0.72, 5455, 'coral'),
 ].map(keepPassable);
 
-const worksiteCobbleObstacles: Obstacle[] = [
-  barrier(0.3, 5835, 32, 0.42),
-  peg(0.74, 5885, 'coral', 10),
-  rock(0.66, 5955, 22),
-  peg(0.25, 6000, 'coral', 10),
-  barrier(0.32, 6060, 34, -0.45),
-  peg(0.28, 6245, 'coral', 10),
-].map(worksiteSideObstacle);
+const ravineLeftObstacles: Obstacle[] = [peg(0.68, 3175, 'blue', 10)].map(splitLaneObstacle(0, -1));
+
+const ravineRightObstacles: Obstacle[] = [
+  rock(0.35, 2945, 21),
+  peg(0.68, 3070, 'blue', 11),
+  rock(0.34, 3195, 20),
+].map(splitLaneObstacle(0, 1));
+
+const worksiteLeftObstacles: Obstacle[] = [peg(0.68, 5855, 'coral', 10), rock(0.32, 5990, 19)].map(
+  splitLaneObstacle(1, -1),
+);
+
+const worksiteRightObstacles: Obstacle[] = [rock(0.66, 5845, 19), peg(0.32, 5935, 'coral', 10)].map(
+  splitLaneObstacle(1, 1),
+);
 
 export const DUCK_CROSSWALK: DuckCrosswalkObstacle = (() => {
   const y = 7040;
@@ -520,7 +526,10 @@ export function makeRoamers(random: () => number = Math.random): RoamingHazard[]
 
 export const COURSE: readonly Obstacle[] = [
   ...smallObstacles,
-  ...worksiteCobbleObstacles,
+  ...ravineLeftObstacles,
+  ...ravineRightObstacles,
+  ...worksiteLeftObstacles,
+  ...worksiteRightObstacles,
   ...CHALLENGES,
 ].sort((a, b) => a.y - b.y);
 
@@ -1059,18 +1068,20 @@ function advanceRacer(racer: Racer, current: number): void {
 
   const depth = fordDepth(racer.x, racer.y);
   const drySpeed = inDitch
-    ? 195
+    ? 340
     : onSpeedBump
-      ? 235
+      ? 330
       : inSnow
         ? 430
         : onDirt
-          ? 508
+          ? 615
           : onCobble
-            ? 393
-            : shortcut || onIce
+            ? 355
+            : onIce
               ? 895
-              : 770;
+              : shortcut && racer.split?.id === 'ravine'
+                ? 835
+                : 770;
   const targetSpeed = depth ? 680 - depth * (292 + current * 126) : drySpeed;
 
   racer.vx *= onDirt || inDitch || onSpeedBump || inSnow ? 0.982 : 0.997;
