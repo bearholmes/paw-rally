@@ -80,7 +80,7 @@ export function SetupPanel({
         readOnly={isActive}
         aria-describedby="entry-info entry-error"
         aria-invalid={Boolean(entryError)}
-        placeholder="밍키&#10;몽실&#10;소풍이&#10;루피"
+        placeholder="입력 (줄바꿈으로 구분)"
         value={entryText}
         onChange={event => onChangeEntry(event.target.value)}
       />

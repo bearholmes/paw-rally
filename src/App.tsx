@@ -3,7 +3,6 @@ import { IntroModal } from './components/IntroModal';
 import { RaceStage } from './components/RaceStage';
 import { SetupPanel } from './components/SetupPanel';
 import { StandingsPanel } from './components/StandingsPanel';
-import { Topbar } from './components/Topbar';
 import { PawRallyEngine } from './engine';
 import type { RaceHudSnapshot } from './engine';
 import { DEFAULT_NAMES, parseNames, sanitizePreviewNames, validateNames } from './utils/format';
@@ -182,19 +181,8 @@ export function App() {
     setShowIntro(false);
   }, []);
 
-  const handleOpenIntro = useCallback(() => {
-    if (snapshot.status === 'ready' || snapshot.status === 'finished') {
-      setShowIntro(true);
-    }
-  }, [snapshot.status]);
-
   return (
     <>
-      <Topbar
-        soundOn={snapshot.soundOn}
-        onToggleSound={handleToggleSound}
-        onOpenIntro={handleOpenIntro}
-      />
       <IntroModal open={showIntro} onEnter={handleCloseIntro} />
       <main className="layout">
         <SetupPanel
@@ -224,6 +212,7 @@ export function App() {
           onCopyResults={handleCopyResults}
           onInspectMinimap={handleInspectMinimap}
           onChangeZoom={handleChangeZoom}
+          onToggleSound={handleToggleSound}
         />
         <StandingsPanel
           rankings={snapshot.rankings}

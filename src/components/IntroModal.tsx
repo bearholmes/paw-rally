@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import introImageUrl from '../assets/intro.jpg';
-import { HERO_PET_BREEDS } from '../engine';
 import { CloseIcon, PlayIcon } from './Icons';
 
 interface IntroModalProps {
@@ -34,7 +33,7 @@ export function IntroModal({ open, onEnter }: IntroModalProps) {
       className="intro-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="intro-title"
+      aria-label="개모차 다운힐 인트로"
       onClick={event => {
         if (event.target === event.currentTarget) onEnter();
       }}
@@ -50,42 +49,17 @@ export function IntroModal({ open, onEnter }: IntroModalProps) {
           <CloseIcon />
         </button>
 
-        <div className="intro-media">
-          <img
-            src={introImageUrl}
-            alt="개모차 다운힐 — 주인공 밍키, 몽실, 소풍이, 루피가 설산과 알프스 언덕길을 질주하는 인트로 일러스트"
-            className="intro-image"
-          />
-        </div>
+        <img src={introImageUrl} alt="개모차 다운힐" className="intro-image" onClick={onEnter} />
 
-        <div className="intro-footer">
-          <div className="intro-copy">
-            <h2 id="intro-title" className="sr-only">
-              개모차 다운힐
-            </h2>
-            <div className="intro-heroes" aria-label="주인공 캐릭터">
-              {HERO_PET_BREEDS.map(hero => (
-                <span key={hero.id} className="intro-hero-chip">
-                  <i style={{ backgroundColor: hero.defaultColor }} aria-hidden="true" />
-                  {hero.label}
-                </span>
-              ))}
-            </div>
-            <p className="intro-desc">
-              설산 슬로프와 침엽수 숲길, 도심 언덕길을 가르며 결승선으로 달리는 추첨 다운힐 레이스
-            </p>
-          </div>
-
-          <button
-            ref={enterButtonRef}
-            type="button"
-            className="primary intro-enter"
-            onClick={onEnter}
-          >
-            <PlayIcon />
-            <span>경기장 입장</span>
-          </button>
-        </div>
+        <button
+          ref={enterButtonRef}
+          type="button"
+          className="primary intro-enter"
+          onClick={onEnter}
+        >
+          <PlayIcon />
+          <span>경기장 입장</span>
+        </button>
       </div>
     </div>
   );

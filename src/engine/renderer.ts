@@ -3196,15 +3196,11 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
       drawTruck(ctx, entry.truck, race.time);
       continue;
     }
-    const { racer, x, y, finishIndex } = entry;
+    const { racer, x, y } = entry;
     if (y < low - 36 || y > high + 54) continue;
     const leading = race.leader === racer && race.state !== 'ready' && race.state !== 'countdown';
-    const spacing = race.racers.every(
-      other => other === racer || Math.abs(other.x - x) > 49 || Math.abs(other.y - y) > 35,
-    );
-    const showName = leading || (finishIndex < 0 && (race.racers.length < 8 || spacing));
     drawRacer(ctx, racer, x, y, race.time, leading);
-    if (showName) visibleLabels.push({ racer, x, y });
+    visibleLabels.push({ racer, x, y });
   }
   if (!trainDrawn) {
     drawTramTrain(ctx, TRAM_CROSSING, race.time, race.phase, race.tramTriggerTime, race.farthest);

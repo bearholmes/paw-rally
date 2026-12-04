@@ -45,10 +45,10 @@ paw-rally/
     │   ├── audio.ts            # Web Audio API 효과음 컨트롤러
     │   └── engine.ts           # 게임 루프, 카메라, 리사이즈, 상태 구독 발행
     ├── components/             # React UI 컴포넌트
-    │   ├── Topbar.tsx          # 상단 브랜드 헤더 및 효과음 토글
-    │   ├── SetupPanel.tsx      # 참가자 입력, 시작 버튼, 코스 안내
-    │   ├── RaceStage.tsx       # 경기장 캔버스, 미니맵, 카운트다운, 포디움, 배율
-    │   └── StandingsPanel.tsx  # 실시간 순위표 및 이벤트 로그
+    │   ├── IntroModal.tsx      # 시작 인트로 화면 모달
+    │   ├── SetupPanel.tsx      # 참가자 입력 및 시작 버튼
+    │   ├── RaceStage.tsx       # 경기장 캔버스, 미니맵, 카운트다운, 포디움, 배율·효과음 제어
+    │   └── StandingsPanel.tsx  # 실시간 순위표
     └── utils/
         ├── format.ts           # 참가자 파싱·검증, 시간·진행률 포맷팅
         └── storage.ts          # localStorage 저장/복원 헬퍼

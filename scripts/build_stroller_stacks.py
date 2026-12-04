@@ -769,22 +769,22 @@ def rider_scottish_fold(vol: TaggedStrollerVolume):
 
 
 BREED_BUILDERS = [
-    ("minky", "밍키", "dog", "#27b0a2", rider_minky),
+    ("minky", "밍키", "dog", "#8e7cc3", rider_minky),
     ("mongsil", "몽실", "dog", "#ef767a", rider_mongsil),
     ("sopung", "소풍이", "cat", "#4f8fcb", rider_sopung),
-    ("loopy", "루피", "cat", "#8e7cc3", rider_loopy),
-    ("corgi", "웰시코기", "dog", "#e76f51", rider_corgi),
-    ("tuxedoCat", "턱시도냥", "cat", "#f4845f", rider_tuxedo_cat),
-    ("shiba", "시바견", "dog", "#e09f3e", rider_shiba),
-    ("calicoCat", "삼색냥", "cat", "#f2b830", rider_calico_cat),
-    ("golden", "골든리트리버", "dog", "#4ea8de", rider_golden),
-    ("cheeseCat", "치즈냥", "cat", "#56b37f", rider_cheese_cat),
-    ("bichon", "비숑프리제", "dog", "#b56576", rider_bichon),
-    ("siameseCat", "샴고양이", "cat", "#5c7cfa", rider_siamese_cat),
-    ("husky", "허스키", "dog", "#38a3a5", rider_husky),
-    ("russianBlue", "러시안블루", "cat", "#d972a6", rider_russian_blue),
-    ("pug", "퍼그", "dog", "#43aa8b", rider_pug),
-    ("scottishFold", "스코티시폴드", "cat", "#7bc950", rider_scottish_fold),
+    ("loopy", "루피", "cat", "#27b0a2", rider_loopy),
+    ("corgi", "코코", "dog", "#e76f51", rider_corgi),
+    ("siameseCat", "초코", "cat", "#5c7cfa", rider_siamese_cat),
+    ("golden", "보리", "dog", "#4ea8de", rider_golden),
+    ("scottishFold", "모모", "cat", "#7bc950", rider_scottish_fold),
+    ("pug", "콩이", "dog", "#43aa8b", rider_pug),
+    ("cheeseCat", "치즈", "cat", "#56b37f", rider_cheese_cat),
+    ("bichon", "두부", "dog", "#b56576", rider_bichon),
+    ("russianBlue", "별이", "cat", "#d972a6", rider_russian_blue),
+    ("shiba", "호두", "dog", "#e09f3e", rider_shiba),
+    ("calicoCat", "사랑이", "cat", "#f2b830", rider_calico_cat),
+    ("husky", "레오", "dog", "#38a3a5", rider_husky),
+    ("tuxedoCat", "까미", "cat", "#f4845f", rider_tuxedo_cat),
 ]
 
 

@@ -30,6 +30,16 @@ const START_CAMERA = -48;
 const BASE_VIEW_WIDTH = 720;
 const UI_UPDATE_INTERVAL_MS = 90;
 
+function createSeededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 interface RankTracker {
   position: number | null;
   upUntil: number;
@@ -88,6 +98,7 @@ export class PawRallyEngine {
   private countdownDigit: string | null = null;
   private showPodium = false;
   private inspectY: number | null = null;
+  private previewSeed = Math.floor(Math.random() * 0xffffffff);
   private unsubscribeSprites: (() => void) | null = null;
   private snapshot: RaceHudSnapshot;
 
@@ -152,6 +163,7 @@ export class PawRallyEngine {
   setPreviewRacers(names: string[]): void {
     if (this.race.state !== 'ready') return;
     this.inspectY = null;
+    this.previewSeed = Math.floor(Math.random() * 0xffffffff);
     this.setRacers(names, false);
     this.emitSnapshot();
   }
@@ -164,6 +176,7 @@ export class PawRallyEngine {
     ) {
       return;
     }
+    this.previewSeed = Math.floor(Math.random() * 0xffffffff);
     this.setRacers(names, true);
     this.race.phase = (Math.random() - 0.5) * 0.75;
     this.race.state = 'countdown';
@@ -182,6 +195,7 @@ export class PawRallyEngine {
     this.showPodium = false;
     this.inspectY = null;
     this.countdownDigit = null;
+    this.previewSeed = Math.floor(Math.random() * 0xffffffff);
     this.setRacers(names, false);
     this.emitSnapshot();
   }
@@ -224,7 +238,8 @@ export class PawRallyEngine {
   }
 
   private setRacers(names: string[], release: boolean): void {
-    this.race.racers = makeRacers(names, Math.random, release);
+    const rng = release ? Math.random : createSeededRandom(this.previewSeed);
+    this.race.racers = makeRacers(names, rng, release);
     this.race.arrivals = [];
     this.race.leader = null;
     this.race.time = 0;

@@ -3,7 +3,16 @@ import type { PointerEvent, RefObject } from 'react';
 import { getBreedSpec } from '../engine';
 import type { RaceHudSnapshot, RaceStatus } from '../engine';
 import { formatTime } from '../utils/format';
-import { CheckIcon, CloseIcon, CopyIcon, PauseIcon, PetIcon, PlayIcon, ResetIcon } from './Icons';
+import {
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  PauseIcon,
+  PetIcon,
+  PlayIcon,
+  ResetIcon,
+  SpeakerIcon,
+} from './Icons';
 
 const STATUS_LABELS: Record<RaceStatus, string> = {
   ready: '출발 대기',
@@ -34,6 +43,7 @@ interface RaceStageProps {
   onCopyResults: () => void;
   onInspectMinimap: (localY: number) => void;
   onChangeZoom: (zoom: number) => void;
+  onToggleSound: () => void;
 }
 
 export function RaceStage({
@@ -51,6 +61,7 @@ export function RaceStage({
   onCopyResults,
   onInspectMinimap,
   onChangeZoom,
+  onToggleSound,
 }: RaceStageProps) {
   const {
     status,
@@ -62,12 +73,13 @@ export function RaceStage({
     champion,
     rankings,
     progress,
+    soundOn,
   } = snapshot;
   const pauseLabel = status === 'paused' ? '계속 진행' : '일시 정지';
   const canPause = status === 'running' || status === 'paused';
   const canInspectMap = status === 'ready' || status === 'finished';
   const podiumVisible = showPodium && champion !== null;
-  const runnersUp = rankings.slice(1, 3);
+  const runnersUp = rankings.slice(1);
 
   const replayButtonRef = useRef<HTMLButtonElement | null>(null);
   const draggingMapRef = useRef(false);
@@ -159,6 +171,17 @@ export function RaceStage({
             onClick={onReset}
           >
             <ResetIcon />
+          </button>
+          <button
+            id="sound"
+            className="icon-button square sound-button"
+            type="button"
+            aria-pressed={soundOn}
+            aria-label={soundOn ? '효과음 끄기' : '효과음 켜기'}
+            title={soundOn ? '효과음 끄기' : '효과음 켜기'}
+            onClick={onToggleSound}
+          >
+            <SpeakerIcon muted={!soundOn} />
           </button>
         </div>
       </div>
@@ -258,7 +281,7 @@ export function RaceStage({
               </p>
 
               {runnersUp.length > 0 && (
-                <ol className="podium-runners" aria-label="상위 입상자">
+                <ol className="podium-runners" aria-label="전체 순위">
                   {runnersUp.map(entry => (
                     <li key={entry.id}>
                       <span className={`podium-badge medal-${entry.position}`}>
