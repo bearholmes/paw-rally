@@ -10,7 +10,7 @@ export interface PetBreedSpec {
 
 export const HERO_STROLLER_COLORS = [
   '#8e7cc3', // 밍키: 라벤더 바이올렛
-  '#ef767a', // 몽실이: 코랄 로즈
+  '#ef767a', // 몽실: 코랄 로즈
   '#4f8fcb', // 소풍이: 알파인 스카이블루
   '#27b0a2', // 루피: 시그니처 민트
 ] as const;
@@ -58,7 +58,7 @@ export const HERO_PET_BREEDS: readonly PetBreedSpec[] = [
   },
   {
     id: 'mongsil',
-    label: '몽실이',
+    label: '몽실',
     pet: 'dog',
     defaultColor: HERO_STROLLER_COLORS[1],
     isHero: true,
@@ -112,7 +112,7 @@ export interface AssignedRacerIdentity {
 }
 
 /**
- * 참가자 수에 맞춰 주인공 4종(밍키·몽실이·소풍이·루피)을 최우선으로 1마리씩 배정한다.
+ * 참가자 수에 맞춰 주인공 4종(밍키·몽실·소풍이·루피)을 최우선으로 1마리씩 배정한다.
  * - 주인공 4마리는 고정 시그니처 개모차 색상으로 한 경기에 최대 1마리씩만 출전한다.
  * - 5명 이상부터 출전하는 게스트(최대 28명)는 28색 팔레트(GUEST_STROLLER_COLORS)에서 무작위 비복원 추출로 개모차 색상을 배정받는다.
  */
