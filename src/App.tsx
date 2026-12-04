@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { IntroModal } from './components/IntroModal';
 import { RaceStage } from './components/RaceStage';
 import { SetupPanel } from './components/SetupPanel';
 import { StandingsPanel } from './components/StandingsPanel';
@@ -17,6 +18,7 @@ export function App() {
   const [entryError, setEntryError] = useState<string>('');
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
   const [copied, setCopied] = useState<boolean>(false);
+  const [showIntro, setShowIntro] = useState<boolean>(true);
 
   const stageRef = useRef<HTMLElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -106,14 +108,6 @@ export function App() {
       rankingListRef.current.scrollTop = 0;
     }
     engine.start(names);
-
-    if (window.innerWidth <= 560 && stageRef.current) {
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      stageRef.current.scrollIntoView({
-        block: 'start',
-        behavior: reduceMotion ? 'instant' : 'smooth',
-      });
-    }
   }, [engine, entryText]);
 
   const handleReset = useCallback(() => {
@@ -184,9 +178,24 @@ export function App() {
     void engine.toggleSound();
   }, [engine]);
 
+  const handleCloseIntro = useCallback(() => {
+    setShowIntro(false);
+  }, []);
+
+  const handleOpenIntro = useCallback(() => {
+    if (snapshot.status === 'ready' || snapshot.status === 'finished') {
+      setShowIntro(true);
+    }
+  }, [snapshot.status]);
+
   return (
     <>
-      <Topbar soundOn={snapshot.soundOn} onToggleSound={handleToggleSound} />
+      <Topbar
+        soundOn={snapshot.soundOn}
+        onToggleSound={handleToggleSound}
+        onOpenIntro={handleOpenIntro}
+      />
+      <IntroModal open={showIntro} onEnter={handleCloseIntro} />
       <main className="layout">
         <SetupPanel
           entryText={entryText}
@@ -222,7 +231,6 @@ export function App() {
           totalCount={snapshot.totalCount}
           status={snapshot.status}
           copied={copied}
-          eventMessage={snapshot.eventMessage}
           rankingListRef={rankingListRef}
           onCopyResults={handleCopyResults}
         />

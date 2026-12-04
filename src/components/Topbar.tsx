@@ -3,12 +3,18 @@ import { SpeakerIcon } from './Icons';
 interface TopbarProps {
   soundOn: boolean;
   onToggleSound: () => void;
+  onOpenIntro?: () => void;
 }
 
-export function Topbar({ soundOn, onToggleSound }: TopbarProps) {
+export function Topbar({ soundOn, onToggleSound, onOpenIntro }: TopbarProps) {
   return (
     <header className="topbar">
-      <div className="brand">
+      <button
+        type="button"
+        className="brand brand-button"
+        onClick={onOpenIntro}
+        title="인트로 화면 보기"
+      >
         <span className="brand-mark" aria-hidden="true">
           <i />
         </span>
@@ -16,7 +22,7 @@ export function Topbar({ soundOn, onToggleSound }: TopbarProps) {
           <span className="brand-en">PAW RALLY</span>
           <span className="brand-ko">개모차 다운힐</span>
         </div>
-      </div>
+      </button>
       <div className="bar-right">
         <button
           id="sound"

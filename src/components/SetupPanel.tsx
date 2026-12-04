@@ -33,9 +33,8 @@ export function SetupPanel({
 
   return (
     <section className="panel setup" aria-labelledby="setup-heading">
-      <h1 id="setup-heading">참가자 명단</h1>
-
-      <div className="entry-label-row">
+      <div className="setup-heading">
+        <h1 id="setup-heading">참가자 명단</h1>
         <label htmlFor="entry" className="sr-only">
           참가자 이름 입력 (한 줄에 한 명씩)
         </label>
@@ -81,7 +80,7 @@ export function SetupPanel({
         readOnly={isActive}
         aria-describedby="entry-info entry-error"
         aria-invalid={Boolean(entryError)}
-        placeholder="초코&#10;두부&#10;모찌"
+        placeholder="밍키&#10;몽실&#10;소풍이&#10;루피"
         value={entryText}
         onChange={event => onChangeEntry(event.target.value)}
       />

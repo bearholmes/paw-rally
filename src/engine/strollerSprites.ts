@@ -8,16 +8,21 @@ import hazardDucklingUrl from '../assets/strollers/hazard_duckling.png';
 import hazardGoraniUrl from '../assets/strollers/hazard_gorani.png';
 import hazardKickraniUrl from '../assets/strollers/hazard_kickrani.png';
 import huskyUrl from '../assets/strollers/husky.png';
+import loopyUrl from '../assets/strollers/loopy.png';
+import minkyUrl from '../assets/strollers/minky.png';
+import mongsilUrl from '../assets/strollers/mongsil.png';
 import pugUrl from '../assets/strollers/pug.png';
 import russianBlueUrl from '../assets/strollers/russianBlue.png';
 import scottishFoldUrl from '../assets/strollers/scottishFold.png';
 import shibaUrl from '../assets/strollers/shiba.png';
 import siameseCatUrl from '../assets/strollers/siameseCat.png';
+import sopungUrl from '../assets/strollers/sopung.png';
 import strollerChassisUrl from '../assets/strollers/stroller_chassis.png';
 import strollerFabricUrl from '../assets/strollers/stroller_fabric.png';
 import trainCoachUrl from '../assets/strollers/train_coach.png';
 import trainLocoUrl from '../assets/strollers/train_loco.png';
 import tuxedoCatUrl from '../assets/strollers/tuxedoCat.png';
+import worksiteTruckUrl from '../assets/strollers/worksite_truck.png';
 import type { HazardSpriteKind, PetBreed } from './types';
 
 // 고정 정규화 볼륨 규격 (scripts/build_stroller_stacks.py와 동일)
@@ -30,6 +35,16 @@ const TRAIN_LOCO_W = 112;
 const TRAIN_COACH_W = 104;
 const TRAIN_L = 36;
 const TRAIN_H = 38;
+
+// 공사장 덤프트럭 슬라이스 볼륨 규격 (scripts/build_truck_stack.py와 동일)
+const TRUCK_W = 40;
+const TRUCK_L = 86;
+const TRUCK_H = 42;
+const TRUCK_TILE_W = 116;
+const TRUCK_TILE_H = 132;
+const TRUCK_ANCHOR_X = TRUCK_TILE_W * 0.5;
+const TRUCK_ANCHOR_Y = 84;
+const TRUCK_WORLD_SCALE = 1.08;
 
 // 배회 방해꾼(고라니·킥라니) 볼륨 규격 (scripts/build_hazard_stacks.py와 동일)
 const HAZ_W = 32;
@@ -58,6 +73,10 @@ const HAZARD_WORLD_SCALES: Record<HazardSpriteKind, number> = {
 };
 
 const BREED_URLS: Record<PetBreed, string> = {
+  minky: minkyUrl,
+  mongsil: mongsilUrl,
+  sopung: sopungUrl,
+  loopy: loopyUrl,
   corgi: corgiUrl,
   tuxedoCat: tuxedoCatUrl,
   shiba: shibaUrl,
@@ -78,6 +97,7 @@ interface LoadedAssets {
   riders: Record<PetBreed, HTMLImageElement>;
   trainLoco: HTMLImageElement;
   trainCoach: HTMLImageElement;
+  worksiteTruck: HTMLImageElement;
   hazards: Record<HazardSpriteKind, HTMLImageElement>;
 }
 
@@ -95,6 +115,7 @@ interface VariantAtlas {
 
 let loadedAssets: LoadedAssets | null = null;
 let bakedTrain: BakedTrainSprites | null = null;
+const bakedTruckCache = new Map<number, HTMLCanvasElement>();
 const roamerAtlasCache = new Map<HazardSpriteKind, HTMLCanvasElement>();
 let loadStarted = false;
 const readyListeners = new Set<() => void>();
@@ -132,6 +153,7 @@ export function ensureStrollerAssetsLoaded(): void {
     loadImage(strollerChassisUrl),
     loadImage(trainLocoUrl),
     loadImage(trainCoachUrl),
+    loadImage(worksiteTruckUrl),
     loadImage(hazardGoraniUrl),
     loadImage(hazardKickraniUrl),
     loadImage(hazardDuckMomUrl),
@@ -144,6 +166,7 @@ export function ensureStrollerAssetsLoaded(): void {
         chassisImg,
         trainLocoImg,
         trainCoachImg,
+        worksiteTruckImg,
         goraniImg,
         kickraniImg,
         duckMomImg,
@@ -157,6 +180,8 @@ export function ensureStrollerAssetsLoaded(): void {
           trainLocoImg.height !== TRAIN_L ||
           trainCoachImg.width !== TRAIN_COACH_W * TRAIN_H ||
           trainCoachImg.height !== TRAIN_L ||
+          worksiteTruckImg.width !== TRUCK_W * TRUCK_H ||
+          worksiteTruckImg.height !== TRUCK_L ||
           goraniImg.width !== HAZ_W * HAZ_H ||
           goraniImg.height !== HAZ_L ||
           kickraniImg.width !== HAZ_W * HAZ_H ||
@@ -190,6 +215,7 @@ export function ensureStrollerAssetsLoaded(): void {
           riders,
           trainLoco: trainLocoImg,
           trainCoach: trainCoachImg,
+          worksiteTruck: worksiteTruckImg,
           hazards: {
             gorani: goraniImg,
             kickrani: kickraniImg,
@@ -664,6 +690,65 @@ export function drawStackedRoamer(
     drawW,
     drawH,
   );
+  ctx.imageSmoothingEnabled = prevSmoothing;
+  return true;
+}
+
+function getOrBakeWorksiteTruck(angleRad: number): HTMLCanvasElement | null {
+  if (!loadedAssets) {
+    ensureStrollerAssetsLoaded();
+    return null;
+  }
+  const key = Math.round(angleRad * 1000);
+  const cached = bakedTruckCache.get(key);
+  if (cached) return cached;
+
+  const strip = loadedAssets.worksiteTruck;
+  const canvas = document.createElement('canvas');
+  canvas.width = TRUCK_TILE_W;
+  canvas.height = TRUCK_TILE_H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (ctx) {
+    const ox = -(TRUCK_W - 1) * 0.5;
+    const oy = -(TRUCK_L - 1) * 0.5;
+    // 슬라이스의 정면(+y)이 월드 축 (cos(angleRad), sin(angleRad))를 향하도록 회전각 변환
+    const turnRad = angleRad - Math.PI * 0.5;
+    ctx.imageSmoothingEnabled = false;
+    for (let z = 0; z < TRUCK_H; z++) {
+      ctx.save();
+      ctx.translate(TRUCK_ANCHOR_X, Math.round(TRUCK_ANCHOR_Y - z * SPACING));
+      ctx.scale(1, SQUASH);
+      ctx.rotate(turnRad);
+      ctx.drawImage(strip, z * TRUCK_W, 0, TRUCK_W, TRUCK_L, ox, oy, TRUCK_W, TRUCK_L);
+      ctx.restore();
+    }
+    applyOuterOutline(ctx, TRUCK_TILE_W, TRUCK_TILE_H);
+  }
+
+  bakedTruckCache.set(key, canvas);
+  return canvas;
+}
+
+/**
+ * 공사장 갈림길의 6륜 중장비 덤프트럭을 프리베이킹된 Sprite-Stacking 3D 스프라이트로 렌더링한다.
+ */
+export function drawStackedTruck(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angleRad: number,
+): boolean {
+  const sprite = getOrBakeWorksiteTruck(angleRad);
+  if (!sprite) return false;
+
+  const drawW = TRUCK_TILE_W * TRUCK_WORLD_SCALE;
+  const drawH = TRUCK_TILE_H * TRUCK_WORLD_SCALE;
+  const destX = x - TRUCK_ANCHOR_X * TRUCK_WORLD_SCALE;
+  const destY = y - TRUCK_ANCHOR_Y * TRUCK_WORLD_SCALE;
+
+  const prevSmoothing = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sprite, destX, destY, drawW, drawH);
   ctx.imageSmoothingEnabled = prevSmoothing;
   return true;
 }

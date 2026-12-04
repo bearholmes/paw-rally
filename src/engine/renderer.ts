@@ -30,7 +30,12 @@ import {
   tramCrossingState,
   zoneAt,
 } from './physics';
-import { drawStackedRoamer, drawStackedStroller, drawStackedTrain } from './strollerSprites';
+import {
+  drawStackedRoamer,
+  drawStackedStroller,
+  drawStackedTrain,
+  drawStackedTruck,
+} from './strollerSprites';
 import type {
   BarrierObstacle,
   BridgeGateObstacle,
@@ -1101,70 +1106,98 @@ function drawWorksite(
       );
     }
 
-    // 3D 쐐기형 점프 램프 (하단 직하방 드롭섀도 -> 수직 단면 벽 -> 고도 그라데이션 상판)
-    fillSpan(ctx, split.ramp, split.ramp + 13, rampRoad, '#22333266');
-    fillSpan(ctx, split.ramp - 1, split.ramp + 6, rampRoad, '#433e34');
-    fillSpan(ctx, split.ramp - 49, split.ramp, rampRoad, '#6b6352');
-
-    const rampGrad = ctx.createLinearGradient(0, split.ramp - 46, 0, split.ramp);
-    rampGrad.addColorStop(0, '#a8966c');
-    rampGrad.addColorStop(0.7, '#d4ba82');
-    rampGrad.addColorStop(1, '#ecd399');
-    const [rampLeftPts, rampRightPts] = spanPoints(split.ramp - 45, split.ramp - 2, y => {
+    // 도심형 2.5D 볼록 과속방지턱 (도로 곡률에 맞춰 좌우 연석 안쪽으로 정확히 클리핑된 노란·검정 사선 허프)
+    const bumpTop = split.ramp - 22;
+    const bumpBot = split.ramp + 4;
+    const bumpInset = (y: number): [number, number] => {
       const [l, r] = rampRoad(y);
-      return [l + 4, r - 4];
-    });
-    ctx.fillStyle = rampGrad;
+      return [l + 3, r - 3];
+    };
+
+    // 방지턱 하단 아스팔트 접지 그림자 및 고무 베이스 테두리
+    fillSpan(
+      ctx,
+      bumpBot - 1,
+      bumpBot + 7,
+      y => {
+        const [l, r] = rampRoad(y);
+        return [l + 2, r - 2];
+      },
+      '#1e2e2d66',
+    );
+    fillSpan(
+      ctx,
+      bumpTop - 1.5,
+      bumpBot + 1.5,
+      y => {
+        const [l, r] = rampRoad(y);
+        return [l + 1.5, r - 1.5];
+      },
+      '#232b2a',
+    );
+
+    const [bumpLeftPts, bumpRightPts] = spanPoints(bumpTop, bumpBot, bumpInset, 3);
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(rampLeftPts[0][0], rampLeftPts[0][1]);
-    for (const pt of rampLeftPts.slice(1).concat(rampRightPts.reverse())) {
+    ctx.moveTo(bumpLeftPts[0][0], bumpLeftPts[0][1]);
+    for (const pt of bumpLeftPts.slice(1).concat([...bumpRightPts].reverse())) {
       ctx.lineTo(pt[0], pt[1]);
     }
     ctx.closePath();
-    ctx.fill();
+    ctx.clip();
 
-    // 점프대 끝단 경계 립 & 부스트 화살표
-    const [l, r] = rampRoad(split.ramp);
+    // 어두운 아스팔트·고무 본체 바탕
+    ctx.fillStyle = '#2b3433';
+    const minX = Math.min(...bumpLeftPts.map(([x]) => x)) - 30;
+    const maxX = Math.max(...bumpRightPts.map(([x]) => x)) + 30;
+    ctx.fillRect(minX, bumpTop - 4, maxX - minX, bumpBot - bumpTop + 8);
+
+    // 한국 도심 표준 노란색·검정색 사선 반사 줄무늬
+    const stripeW = 13;
+    const stripeStep = 26;
+    const slant = 12;
+    ctx.fillStyle = '#f2c12e';
+    for (let sx = Math.floor(minX / stripeStep) * stripeStep; sx < maxX + 24; sx += stripeStep) {
+      ctx.beginPath();
+      ctx.moveTo(sx, bumpTop - 2);
+      ctx.lineTo(sx + stripeW, bumpTop - 2);
+      ctx.lineTo(sx + stripeW - slant, bumpBot + 2);
+      ctx.lineTo(sx - slant, bumpBot + 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 둥글게 솟은 원통형 방지턱 입체 명암 (상단 빛 반사 능선 -> 하단 수직 두께 음영)
+    const humpShade = ctx.createLinearGradient(0, bumpTop, 0, bumpBot);
+    humpShade.addColorStop(0, '#ffffff38');
+    humpShade.addColorStop(0.32, '#fff9d842');
+    humpShade.addColorStop(0.55, '#00000000');
+    humpShade.addColorStop(0.82, '#141e1d4a');
+    humpShade.addColorStop(1, '#10181778');
+    ctx.fillStyle = humpShade;
+    ctx.fillRect(minX, bumpTop - 2, maxX - minX, bumpBot - bumpTop + 4);
+
+    // 방지턱 정상부(Crest) 하이라이트 라인
+    const crestY = bumpTop + 8.5;
+    const [crestL, crestR] = bumpInset(crestY);
     line(
       ctx,
       [
-        [l + 1, split.ramp],
-        [r - 1, split.ramp],
+        [crestL, crestY],
+        [crestR, crestY],
       ],
-      '#2d3b39',
-      6,
+      '#fffbe070',
+      2.2,
     );
-    line(
-      ctx,
-      [
-        [l + 3, split.ramp - 1.5],
-        [r - 3, split.ramp - 1.5],
-      ],
-      '#f6d86b',
-      2.6,
-    );
-    for (const ratio of [0.24, 0.51, 0.77]) {
-      const x = l + (r - l) * ratio;
-      line(
-        ctx,
-        [
-          [x - 7, split.ramp - 21],
-          [x, split.ramp - 29],
-          [x + 7, split.ramp - 21],
-        ],
-        '#7d663c88',
-        4,
-      );
-      line(
-        ctx,
-        [
-          [x - 7, split.ramp - 23],
-          [x, split.ramp - 31],
-          [x + 7, split.ramp - 23],
-        ],
-        '#fff6d1',
-        3,
-      );
+    ctx.restore();
+
+    // 방지턱 고정 볼트·반사 표지병 디테일 (해당 y의 실제 도로 폭 내부에만 정렬)
+    const studY = bumpTop + 13;
+    const [studL, studR] = bumpInset(studY);
+    for (const ratio of [0.18, 0.39, 0.61, 0.82]) {
+      const sx = studL + (studR - studL) * ratio;
+      dot(ctx, sx, studY + 0.8, 2.3, '#1d2524a8');
+      dot(ctx, sx, studY, 1.7, '#fff3b0');
     }
   }
   const [fenceA, fenceB] = spanPoints(start, end, work);
@@ -1904,64 +1937,64 @@ function drawSnowball(
   ctx.restore();
 }
 
-function drawTruck(ctx: CanvasRenderingContext2D, item: RoadTruckObstacle): void {
+function drawTruck(ctx: CanvasRenderingContext2D, item: RoadTruckObstacle, time = 0): void {
   const { length, radius, angle } = item;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
-  // 2.5D 부감 루프(지붕) 오프셋을 로컬 좌표계로 역투영해 어느 회전각에서도 위쪽(-y 월드)으로 솟아 보이게 함
+
+  // 전방 노면 헤드라이트 조사광 & 부감 투영률(SQUASH=0.66)에 맞춘 차체 하부 접지 그림자
+  ctx.save();
+  ctx.translate(item.x + 2, item.y + 4);
+  ctx.rotate(angle);
+  poly(
+    ctx,
+    [
+      [length * 0.78 + 4, -12],
+      [length * 0.78 + 40, -23],
+      [length * 0.78 + 40, 23],
+      [length * 0.78 + 4, 12],
+    ],
+    '#fff6bc30',
+  );
+  box(
+    ctx,
+    -(length * 0.76 + radius * 0.7),
+    -radius + 1,
+    2 * (length * 0.76 + radius * 0.7),
+    2 * radius - 1,
+    11,
+    '#24333066',
+  );
+  ctx.restore();
+
+  const drewStacked = drawStackedTruck(ctx, item.x, item.y + 4, angle);
+  if (drewStacked) {
+    // 지붕 경광등 오렌지 발광 글로우 연출
+    const pulse = 0.55 + 0.45 * Math.sin(time * 7.5);
+    const cabX = item.x + cos * 14;
+    const cabY = item.y + sin * 14 * 0.66 - 37;
+    dot(ctx, cabX, cabY, 9.5 * pulse + 4, `rgba(255, 162, 42, ${(0.22 * pulse).toFixed(3)})`);
+    return;
+  }
+
+  // 에셋 로딩 전 폴백 렌더러
   const liftLocalX = -6 * sin;
   const liftLocalY = -6 * cos;
-
   ctx.save();
   ctx.translate(item.x, item.y);
   ctx.rotate(angle);
-
-  // 지면 그림자
-  box(ctx, -length - radius + 5, -radius + 6, 2 * (length + radius), 2 * radius, 11, '#26383766');
-  // 타이어
   for (const x of [-length + 4, length - 3]) {
     for (const side of [-1, 1]) box(ctx, x - 6, side * 10 - 4, 12, 8, 3, '#28302e');
   }
-  // 하부 섀시 & 바디 외곽 두께
   box(ctx, -length - 9, -radius + 1, 2 * length + 22, 2 * radius - 2, 8, '#4a4131');
   box(ctx, -length - 7, -radius + 3, 2 * length + 18, 2 * radius - 6, 7, '#bd8342');
-
-  // 상층 적재함 & 운전석 캡 (2.5D 높이 오프셋 적용!)
   ctx.save();
   ctx.translate(liftLocalX, liftLocalY);
-  // 적재함 베드
   box(ctx, -length - 4, -radius + 4, 2 * length - 16, 2 * radius - 8, 5, '#8a5d2e');
   box(ctx, -length - 2, -radius + 6, 2 * length - 20, 2 * radius - 12, 4, '#ddb66c');
-  for (let x = -length + 3; x < length - 16; x += 8) {
-    line(
-      ctx,
-      [
-        [x, -radius + 8],
-        [x, radius - 8],
-      ],
-      '#b08550',
-      1.5,
-    );
-  }
-  // 입체 운전석 캡(Cab) + 전면 유리창 + 지붕 경광등
   box(ctx, length - 15, -radius + 4, 21, 2 * radius - 8, 5, '#d49a52');
   box(ctx, length - 6, -radius + 6, 10, 2 * radius - 12, 3, '#476163');
-  line(
-    ctx,
-    [
-      [length - 2, -radius + 8],
-      [length + 1, -radius + 8],
-    ],
-    '#a3cfd1',
-    1.5,
-  );
-  box(ctx, length - 14, -radius + 6, 8, 2 * radius - 12, 3, '#ecc378');
-  dot(ctx, length - 10, 0, 2.6, '#ff9c38');
   ctx.restore();
-
-  // 전면 범퍼 헤드라이트
-  box(ctx, length + 5, -9, 6, 6, 2, '#f5dd93');
-  box(ctx, length + 5, 3, 6, 6, 2, '#f5dd93');
   ctx.restore();
 }
 
@@ -2651,7 +2684,7 @@ function drawObstacle(
   else if (item.type === 'tramCrossing')
     drawTramCrossing(ctx, item, time, phase, tramTriggerTime, farthestY);
   else if (item.type === 'bridgeGate') drawBridgeGate(ctx, item, time, phase);
-  else if (item.type === 'truck') drawTruck(ctx, item);
+  else if (item.type === 'truck') drawTruck(ctx, item, time);
   else if (item.type === 'roundabout') drawRoundabout(ctx, item, time, phase);
   else if (item.type === 'duckCrosswalk') drawDuckCrosswalk(ctx, item);
   else drawBarrier(ctx, item, zone);
@@ -2896,23 +2929,31 @@ function drawRoadsideWarningSign(
 function drawRoamer(ctx: CanvasRenderingContext2D, roamer: RoamingHazard, time: number): void {
   const isGorani = roamer.type === 'gorani';
   const speed = Math.hypot(roamer.vx, roamer.vy);
-  const hopLift = isGorani && speed > 30 ? Math.abs(Math.sin(roamer.stridePhase * 1.3)) * 5.8 : 0;
+  const hopAmp = roamer.charging ? 7.6 : 5.8;
+  const hopLift =
+    isGorani && speed > 30 ? Math.abs(Math.sin(roamer.stridePhase * 1.3)) * hopAmp : 0;
 
-  // 빠른 질주 시 발굽 흙먼지 / 전동 킥보드 타이어 스키드 파티클
-  if (speed > 165) {
-    const dustColor = isGorani ? '#bfa47288' : '#f2df6d82';
-    for (let i = 0; i < 3; i++) {
-      const seed = Math.floor(time * 16) + i * 11 + roamer.id * 17;
-      const lag = 0.032 + salt(seed) * 0.038;
-      const spread = (salt(seed + 5) - 0.5) * 16;
+  // 돌격 중이거나 일반 속도의 1.45배 이상으로 질주할 때 흙먼지 / 스키드 파티클
+  if (roamer.charging || speed > roamer.baseSpeed * 1.45) {
+    const dustColor = isGorani ? '#bfa47299' : '#f2df6d94';
+    const count = roamer.charging ? 5 : 3;
+    for (let i = 0; i < count; i++) {
+      const seed = Math.floor(time * 18) + i * 11 + roamer.id * 17;
+      const lag = 0.028 + salt(seed) * 0.04;
+      const spread = (salt(seed + 5) - 0.5) * 18;
       dot(
         ctx,
         roamer.x - roamer.vx * lag + spread,
         roamer.y - roamer.vy * lag + 5,
-        1.5 + salt(seed + 9) * 1.8,
+        1.6 + salt(seed + 9) * 2.0,
         dustColor,
       );
     }
+  }
+
+  // 레이서 감지 돌진 중일 때 발밑 타겟 오라 링 표시
+  if (roamer.charging) {
+    ellipse(ctx, roamer.x, roamer.y + 7, 22, 11.5, '#ff6a4d45');
   }
 
   // 킥라니 전방 LED 헤드라이트 노면 조사광
@@ -2925,10 +2966,10 @@ function drawRoamer(ctx: CanvasRenderingContext2D, roamer: RoamingHazard, time: 
       ctx,
       [
         [roamer.x + fx * 10, roamer.y + fy * 10 + 5],
-        [roamer.x + fx * 40 + px * 13.5, roamer.y + fy * 40 + py * 13.5 + 5],
-        [roamer.x + fx * 40 - px * 13.5, roamer.y + fy * 40 - py * 13.5 + 5],
+        [roamer.x + fx * 42 + px * 14, roamer.y + fy * 42 + py * 14 + 5],
+        [roamer.x + fx * 42 - px * 14, roamer.y + fy * 42 - py * 14 + 5],
       ],
-      '#fff7a836',
+      roamer.charging ? '#fff39458' : '#fff7a836',
     );
   }
 
@@ -2966,6 +3007,15 @@ function drawRoamer(ctx: CanvasRenderingContext2D, roamer: RoamingHazard, time: 
       dot(ctx, 0, -2, 7.5, '#e05d44');
     }
     ctx.restore();
+  }
+
+  // 반경 내 개모차 포착 돌진('!') 경고 배지
+  if (roamer.charging) {
+    const badgeY = roamer.y - 47 - hopLift;
+    dot(ctx, roamer.x, badgeY + 1, 8.2, '#241b1bcc');
+    dot(ctx, roamer.x, badgeY, 7, '#ff5c47');
+    box(ctx, roamer.x - 1.3, badgeY - 4.4, 2.6, 5.4, 1, '#fff9ec');
+    dot(ctx, roamer.x, badgeY + 3.1, 1.35, '#fff9ec');
   }
 }
 
@@ -3059,6 +3109,7 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
   }
   if (high >= FUNNEL_START && low <= FINISH + 245) drawFinish(ctx);
   for (const item of COURSE) {
+    if (item.type === 'truck') continue; // 3D 덤프트럭은 레이서와 함께 Y-정렬 패스에서 렌더링
     const extent = item.type === 'roundabout' ? item.outerRadius + 15 : item.reach;
     if (item.y + extent < low || item.y - extent - 40 > high) continue;
     drawObstacle(ctx, item, race.time, race.phase, race.tramTriggerTime, race.farthest);
@@ -3085,9 +3136,15 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
   type DynamicRenderItem =
     | { kind: 'racer'; y: number; x: number; racer: Racer; finishIndex: number }
     | { kind: 'roamer'; y: number; roamer: RoamingHazard }
-    | { kind: 'duck'; y: number; duck: DuckParadeMember };
+    | { kind: 'duck'; y: number; duck: DuckParadeMember }
+    | { kind: 'truck'; y: number; truck: RoadTruckObstacle };
 
   const dynamicItems: DynamicRenderItem[] = [];
+  for (const item of COURSE) {
+    if (item.type === 'truck' && item.y + 70 >= low && item.y - 95 <= high) {
+      dynamicItems.push({ kind: 'truck', y: item.y, truck: item });
+    }
+  }
   for (const racer of race.racers) {
     const finishIndex = race.arrivals.indexOf(racer);
     let { x, y } = racer;
@@ -3133,6 +3190,10 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
     }
     if (entry.kind === 'duck') {
       drawDuckMember(ctx, entry.duck, race.time);
+      continue;
+    }
+    if (entry.kind === 'truck') {
+      drawTruck(ctx, entry.truck, race.time);
       continue;
     }
     const { racer, x, y, finishIndex } = entry;

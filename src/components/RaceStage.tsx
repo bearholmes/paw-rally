@@ -58,13 +58,14 @@ export function RaceStage({
     clockSeconds,
     countdownDigit,
     showPodium,
+    isInspecting,
     champion,
     rankings,
     progress,
   } = snapshot;
   const pauseLabel = status === 'paused' ? '계속 진행' : '일시 정지';
   const canPause = status === 'running' || status === 'paused';
-  const canInspectMap = status === 'finished';
+  const canInspectMap = status === 'ready' || status === 'finished';
   const podiumVisible = showPodium && champion !== null;
   const runnersUp = rankings.slice(1, 3);
 
@@ -152,7 +153,7 @@ export function RaceStage({
             id="reset"
             className="icon-button square"
             type="button"
-            disabled={status === 'ready'}
+            disabled={status === 'ready' && !isInspecting}
             aria-label="출발점으로 돌아가기"
             title="출발점으로 돌아가기"
             onClick={onReset}

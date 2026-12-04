@@ -5,6 +5,10 @@ export type RoamerKind = 'gorani' | 'kickrani';
 export type HazardSpriteKind = RoamerKind | 'duckMom' | 'duckling';
 
 export type PetBreed =
+  | 'minky'
+  | 'mongsil'
+  | 'sopung'
+  | 'loopy'
   | 'corgi'
   | 'tuxedoCat'
   | 'shiba'
@@ -185,6 +189,13 @@ export interface RoamingHazard {
   id: number;
   homeY: number;
   roamY: number;
+  baseSpeed: number;
+  aggroRadius: number;
+  charging: boolean;
+  chargeTargetId: number | null;
+  chargeTimer: number;
+  aggroCooldown: number;
+  chargedTargets: Set<number>;
   x: number;
   y: number;
   vx: number;
@@ -290,13 +301,13 @@ export interface RaceHudSnapshot {
   zoneIndex: number;
   progress: number;
   clockSeconds: number;
-  eventMessage: string;
   countdownDigit: string | null;
   rankings: RankingEntry[];
   finishedCount: number;
   totalCount: number;
   champion: ChampionSummary | null;
   showPodium: boolean;
+  isInspecting: boolean;
   soundOn: boolean;
 }
 

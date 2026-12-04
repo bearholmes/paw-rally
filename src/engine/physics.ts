@@ -485,14 +485,21 @@ export function makeRoamers(random: () => number = Math.random): RoamingHazard[]
     const x = left + margin + random() * Math.max(24, right - left - margin * 2);
     const y = spawn.homeY + (random() - 0.5) * spawn.roamY * 0.85;
     const angle = random() * Math.PI * 2;
-    const speed = spawn.kind === 'gorani' ? 135 + random() * 65 : 155 + random() * 75;
-    const vx = Math.cos(angle) * speed;
-    const vy = Math.sin(angle) * speed * 0.65;
+    const baseSpeed = spawn.kind === 'gorani' ? 92 + random() * 24 : 105 + random() * 25;
+    const vx = Math.cos(angle) * baseSpeed;
+    const vy = Math.sin(angle) * baseSpeed * 0.65;
     return {
       type: spawn.kind,
       id,
       homeY: spawn.homeY,
       roamY: spawn.roamY,
+      baseSpeed,
+      aggroRadius: spawn.kind === 'gorani' ? 140 : 150,
+      charging: false,
+      chargeTargetId: null,
+      chargeTimer: 0,
+      aggroCooldown: 0,
+      chargedTargets: new Set<number>(),
       x,
       y,
       vx,
@@ -1026,6 +1033,11 @@ function advanceRacer(racer: Racer, current: number): void {
   const shortcut = racer.split !== null && racer.side === racer.split.shortcut;
   const onDirt = racer.split?.id === 'ravine' && !shortcut;
   const onCobble = racer.split?.id === 'worksite' && !shortcut;
+  const onSpeedBump =
+    shortcut &&
+    racer.split?.id === 'worksite' &&
+    racer.y >= racer.split.ramp - 22 &&
+    racer.y <= racer.split.ramp + 6;
   const inDitch =
     shortcut &&
     racer.split?.id === 'worksite' &&
@@ -1044,22 +1056,24 @@ function advanceRacer(racer: Racer, current: number): void {
   const depth = fordDepth(racer.x, racer.y);
   const drySpeed = inDitch
     ? 195
-    : inSnow
-      ? 430
-      : onDirt
-        ? 508
-        : onCobble
-          ? 393
-          : shortcut || onIce
-            ? 895
-            : 770;
+    : onSpeedBump
+      ? 235
+      : inSnow
+        ? 430
+        : onDirt
+          ? 508
+          : onCobble
+            ? 393
+            : shortcut || onIce
+              ? 895
+              : 770;
   const targetSpeed = depth ? 680 - depth * (292 + current * 126) : drySpeed;
 
-  racer.vx *= onDirt || inDitch || inSnow ? 0.982 : 0.997;
+  racer.vx *= onDirt || inDitch || onSpeedBump || inSnow ? 0.982 : 0.997;
   if (depth) racer.vx = racer.vx * (1 - depth * 0.021) - current * depth * 1280 * STEP;
 
   if (racer.vy > targetSpeed) {
-    racer.vy += (targetSpeed - racer.vy) * (inDitch ? 0.11 : 0.038 + depth * 0.075);
+    racer.vy += (targetSpeed - racer.vy) * (inDitch || onSpeedBump ? 0.13 : 0.038 + depth * 0.075);
   } else {
     racer.vy = clamp(racer.vy + (shortcut || onIce ? 760 : 630) * STEP, -300, targetSpeed);
   }
@@ -1090,54 +1104,91 @@ function stepRoamers(
   random: () => number = Math.random,
 ): void {
   for (const roamer of roamers) {
-    roamer.decisionTimer -= STEP;
-    if (roamer.decisionTimer <= 0) {
-      const isGorani = roamer.type === 'gorani';
-      roamer.decisionTimer = isGorani ? 0.52 + random() * 0.75 : 0.45 + random() * 0.68;
+    const isGorani = roamer.type === 'gorani';
+    roamer.aggroCooldown = Math.max(0, roamer.aggroCooldown - STEP);
 
-      // 근처에 내려오는 레이서가 있으면 앞길로 끼어들어 방해할 확률 부여
-      const nearbyTarget = activeRacers.find(
-        r => r.y > roamer.y - 180 && r.y < roamer.y + 65 && Math.abs(r.x - roamer.x) < 250,
-      );
-
-      if (isGorani && random() < 0.18 && !nearbyTarget) {
-        // 고라니 특유의 잠깐 멈칫 두리번거림
-        roamer.targetVx *= 0.2;
-        roamer.targetVy *= 0.2;
-      } else if (nearbyTarget && random() < (isGorani ? 0.55 : 0.5)) {
-        // 접근 중인 개모차 진로 앞쪽으로 가로막기 이동
-        const aimX = nearbyTarget.x + nearbyTarget.vx * 0.16 + (random() - 0.5) * 52;
-        const aimY = clamp(
-          nearbyTarget.y + 36 + (random() - 0.5) * 56,
-          roamer.homeY - roamer.roamY,
-          roamer.homeY + roamer.roamY,
-        );
-        const dx = aimX - roamer.x;
-        const dy = aimY - roamer.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const burstSpeed = isGorani ? 185 + random() * 65 : 205 + random() * 70;
-        roamer.targetVx = (dx / len) * burstSpeed;
-        roamer.targetVy = (dy / len) * burstSpeed;
+    let target: Racer | null = null;
+    if (roamer.chargeTargetId !== null) {
+      // 이미 락온한 단일 대상에게 돌격 유지 (최대 지속시간 초과 또는 대상 통과 시 돌격 종료 후 쿨타임 진입)
+      roamer.chargeTimer -= STEP;
+      const locked = activeRacers.find(racer => racer.id === roamer.chargeTargetId) ?? null;
+      if (locked && roamer.chargeTimer > 0 && locked.y <= roamer.y + 58) {
+        target = locked;
       } else {
-        // 무작위 사선·횡단 배회
-        const dirSign = roamer.vx >= 0 ? (random() < 0.72 ? -1 : 1) : random() < 0.72 ? 1 : -1;
-        const speed = isGorani ? 135 + random() * 70 : 155 + random() * 80;
-        const vertAngle = (random() - 0.5) * 1.4;
-        roamer.targetVx = dirSign * Math.cos(vertAngle) * speed;
-        roamer.targetVy = Math.sin(vertAngle) * speed;
+        roamer.chargeTargetId = null;
+        roamer.charging = false;
+        roamer.aggroCooldown = 1.6;
+      }
+    } else if (roamer.aggroCooldown <= 0) {
+      // 쿨타임이 끝났을 때만, 아직 한 번도 돌격하지 않은 반경 내 최근접 개모차 1대 탐색
+      let closestDist = roamer.aggroRadius;
+      for (const racer of activeRacers) {
+        if (roamer.chargedTargets.has(racer.id)) continue;
+        const dy = racer.y - roamer.y;
+        if (dy < -roamer.aggroRadius || dy > 46) continue;
+        const dist = Math.hypot(racer.x - roamer.x, dy);
+        if (dist <= closestDist) {
+          closestDist = dist;
+          target = racer;
+        }
+      }
+      if (target) {
+        roamer.chargedTargets.add(target.id);
+        roamer.chargeTargetId = target.id;
+        roamer.chargeTimer = 0.72;
+        roamer.charging = true;
       }
     }
 
-    // 배회 구역 상·하단 소프트 복원력
-    const minY = roamer.homeY - roamer.roamY;
-    const maxY = roamer.homeY + roamer.roamY;
+    if (target) {
+      // 돌격 시 일반 속도(baseSpeed)의 정확히 2배 속도로 달려든다!
+      roamer.charging = true;
+      roamer.decisionTimer = 0.25;
+      const chargeSpeed = roamer.baseSpeed * 2;
+      const dist = Math.hypot(target.x - roamer.x, target.y - roamer.y);
+      const leadTime = clamp(dist / (chargeSpeed + Math.max(0, target.vy * 0.5)), 0.02, 0.24);
+      const aimX = target.x + target.vx * leadTime;
+      const aimY = clamp(
+        target.y + target.vy * leadTime,
+        roamer.homeY - roamer.roamY - 40,
+        roamer.homeY + roamer.roamY + 40,
+      );
+      const dx = aimX - roamer.x;
+      const dy = aimY - roamer.y;
+      const len = Math.hypot(dx, dy) || 1;
+      roamer.targetVx = (dx / len) * chargeSpeed;
+      roamer.targetVy = (dy / len) * chargeSpeed;
+    } else {
+      roamer.charging = false;
+      roamer.decisionTimer -= STEP;
+      if (roamer.decisionTimer <= 0) {
+        roamer.decisionTimer = isGorani ? 0.6 + random() * 0.75 : 0.52 + random() * 0.68;
+        if (isGorani && random() < 0.2) {
+          // 평상시 고라니 특유의 잠깐 멈칫 두리번거림
+          roamer.targetVx *= 0.25;
+          roamer.targetVy *= 0.25;
+        } else {
+          // 평상시 배회 구역 내 일반 속도(baseSpeed) 순찰 이동
+          const dirSign = roamer.vx >= 0 ? (random() < 0.72 ? -1 : 1) : random() < 0.72 ? 1 : -1;
+          const speed = roamer.baseSpeed * (0.9 + random() * 0.2);
+          const vertAngle = (random() - 0.5) * 1.25;
+          roamer.targetVx = dirSign * Math.cos(vertAngle) * speed;
+          roamer.targetVy = Math.sin(vertAngle) * speed;
+        }
+      }
+    }
+
+    // 배회 구역 상·하단 소프트 복원력 (돌진 중일 때 살짝 여유 허용)
+    const leashPad = roamer.charging ? 40 : 0;
+    const minY = roamer.homeY - roamer.roamY - leashPad;
+    const maxY = roamer.homeY + roamer.roamY + leashPad;
     if (roamer.y < minY) {
       roamer.targetVy = Math.abs(roamer.targetVy) + 55;
     } else if (roamer.y > maxY) {
       roamer.targetVy = -Math.abs(roamer.targetVy) - 55;
     }
 
-    const accel = roamer.type === 'gorani' ? 0.09 : 0.11;
+    const accel = roamer.charging ? (isGorani ? 0.24 : 0.27) : isGorani ? 0.09 : 0.11;
     roamer.vx += (roamer.targetVx - roamer.vx) * accel;
     roamer.vy += (roamer.targetVy - roamer.vy) * accel;
 
@@ -1158,14 +1209,14 @@ function stepRoamers(
     }
 
     const moveSpeed = Math.hypot(roamer.vx, roamer.vy);
-    roamer.stridePhase += (3.0 + moveSpeed * 0.036) * STEP;
+    roamer.stridePhase += (3.0 + moveSpeed * 0.038) * STEP;
     if (moveSpeed > 14) {
       const desired = Math.atan2(-roamer.vx, roamer.vy);
       const diff = Math.atan2(
         Math.sin(desired - roamer.heading),
         Math.cos(desired - roamer.heading),
       );
-      roamer.heading += diff * 0.17;
+      roamer.heading += diff * (roamer.charging ? 0.32 : 0.17);
     }
   }
 
@@ -1213,21 +1264,18 @@ export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): 
       race.duckTriggerTime = time;
     }
 
+    // 공사장 우측 차로 과속방지턱 통과 시 덜컹거리는 바운스와 함께 실제 주행 속도 감속!
+    const bumpCrestY = racer.split?.id === 'worksite' ? racer.split.ramp - 10 : 0;
     if (
       racer.split?.id === 'worksite' &&
       racer.side === racer.split.shortcut &&
       !racer.jumped &&
-      before < racer.split.ramp &&
-      racer.y >= racer.split.ramp &&
-      racer.vy >= 514
+      before < bumpCrestY &&
+      racer.y >= bumpCrestY
     ) {
       racer.jumped = true;
-      racer.liftSpeed = 344;
-      racer.vy += 236;
-      const entry = laneEdges(racer.split, racer.y, racer.side);
-      const exit = laneEdges(racer.split, racer.y + 100, racer.side);
-      const tangent = (exit[0] + exit[1] - entry[0] - entry[1]) / 200;
-      racer.vx = racer.vx * 0.26 + racer.vy * tangent * 0.74;
+      racer.vy = Math.min(racer.vy, Math.max(205, racer.vy * 0.45));
+      racer.liftSpeed = 126;
     }
 
     for (const obstacle of COURSE) {
@@ -1250,22 +1298,27 @@ export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): 
       }
     }
 
-    // 무작위 배회 방해꾼(산길 고라니 / 도심 킥라니) 충돌 판정
+    // 근접 돌진 방해꾼(산길 고라니 / 도심 킥라니) 충돌 판정
     if (racer.lift < 16) {
       for (const roamer of roamers) {
         if (Math.abs(racer.y - roamer.y) > roamer.radius + racer.radius + 4) continue;
-        const hit = collide(racer, roamer.x, roamer.y, roamer.radius, roamer.vx, roamer.vy, 0.58);
+        const hit = collide(racer, roamer.x, roamer.y, roamer.radius, roamer.vx, roamer.vy, 0.66);
         if (hit > 0) {
-          // 충돌 반작용으로 고라니/킥라니도 반대쪽으로 튕기며 새 방향 탐색
+          // 해당 레이서는 이미 타격 완료로 기록해 재돌격 영구 방지 + 돌격 종료 및 쿨타임(1.8초) 진입
           const dx = roamer.x - racer.x;
           const dy = roamer.y - racer.y;
           const len = Math.hypot(dx, dy) || 1;
-          roamer.vx += (dx / len) * 105;
-          roamer.vy += (dy / len) * 80;
-          roamer.decisionTimer = Math.min(roamer.decisionTimer, 0.14);
+          roamer.vx = (dx / len) * roamer.baseSpeed * 1.1;
+          roamer.vy = (dy / len) * roamer.baseSpeed * 0.85;
+          roamer.chargedTargets.add(racer.id);
+          roamer.chargeTargetId = null;
+          roamer.chargeTimer = 0;
+          roamer.charging = false;
+          roamer.aggroCooldown = 1.8;
+          roamer.decisionTimer = 0.4;
           if (hit > 35 && time - racer.impact > 0.07) {
             racer.impact = time;
-            onImpact(racer, roamer, Math.max(hit, 115));
+            onImpact(racer, roamer, Math.max(hit, 125));
           }
         }
       }

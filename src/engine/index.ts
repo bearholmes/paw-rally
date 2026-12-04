@@ -1,5 +1,5 @@
 export { PawRallyEngine } from './engine';
-export { PET_BREEDS, getBreedSpec } from './pets';
+export { HERO_PET_BREEDS, PET_BREEDS, SUPPORT_PET_BREEDS, getBreedSpec } from './pets';
 export { ZONES } from './physics';
 export {
   getStrollerPortraitUrl,

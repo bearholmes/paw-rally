@@ -30,19 +30,6 @@ const START_CAMERA = -48;
 const BASE_VIEW_WIDTH = 720;
 const UI_UPDATE_INTERVAL_MS = 90;
 
-const CHALLENGE_NAMES: Partial<Record<ImpactSource['type'], string>> = {
-  snowball: '굴러오는 눈덩이',
-  log: '움직이는 통나무',
-  bridgeGate: '다리 차단기',
-  crossing: '교대 차단기',
-  tramCrossing: '달려오는 기차',
-  truck: '공사 차량',
-  roundabout: '회전 막대',
-  duckCrosswalk: '횡단보도 오리떼',
-  gorani: '야생 고라니',
-  kickrani: '무법 킥라니',
-};
-
 interface RankTracker {
   position: number | null;
   upUntil: number;
@@ -98,8 +85,6 @@ export class PawRallyEngine {
   private lastUiSync = 0;
   private needsPaint = true;
   private lastClick = -5;
-  private lastChallengeNotice = -5;
-  private eventMessage = '';
   private countdownDigit: string | null = null;
   private showPodium = false;
   private inspectY: number | null = null;
@@ -166,6 +151,7 @@ export class PawRallyEngine {
 
   setPreviewRacers(names: string[]): void {
     if (this.race.state !== 'ready') return;
+    this.inspectY = null;
     this.setRacers(names, false);
     this.emitSnapshot();
   }
@@ -183,11 +169,9 @@ export class PawRallyEngine {
     this.race.state = 'countdown';
     this.race.countdownLeft = 2.7;
     this.lastClick = -5;
-    this.lastChallengeNotice = -5;
     this.showPodium = false;
     this.inspectY = null;
     this.countdownDigit = '3';
-    this.eventMessage = '';
     this.sound.tone(440, 0.12, 0.05);
     this.emitSnapshot();
   }
@@ -198,7 +182,6 @@ export class PawRallyEngine {
     this.showPodium = false;
     this.inspectY = null;
     this.countdownDigit = null;
-    this.eventMessage = '';
     this.setRacers(names, false);
     this.emitSnapshot();
   }
@@ -222,12 +205,13 @@ export class PawRallyEngine {
   }
 
   inspectAtMinimapY(localY: number): void {
-    if (this.race.state !== 'finished') return;
+    if (this.race.state !== 'ready' && this.race.state !== 'finished') return;
+    const wasInspecting = this.inspectY !== null;
     const pad = 6;
     const usableHeight = Math.max(1, this.mapSize.height - pad * 2);
     const ratio = clamp((localY - pad) / usableHeight, 0, 1);
     this.inspectY = START + ratio * (FINISH - START);
-    if (this.showPodium) {
+    if (this.showPodium || !wasInspecting) {
       this.showPodium = false;
       this.emitSnapshot();
     }
@@ -293,13 +277,17 @@ export class PawRallyEngine {
   }
 
   private moveCamera(delta: number, snap = false): boolean {
-    if (!snap && this.race.state !== 'running' && this.race.state !== 'finished') return false;
-    if (this.race.state === 'ready' || this.race.state === 'countdown') {
+    const inspecting =
+      (this.race.state === 'ready' || this.race.state === 'finished') && this.inspectY !== null;
+    if (!snap && !inspecting && this.race.state !== 'running' && this.race.state !== 'finished') {
+      return false;
+    }
+    if ((this.race.state === 'ready' && !inspecting) || this.race.state === 'countdown') {
       this.positionSummit();
       return true;
     }
 
-    if (this.race.state === 'finished' && this.inspectY !== null) {
+    if (inspecting && this.inspectY !== null) {
       const y = this.inspectY;
       const atRoundabout = Math.abs(y - ROUNDABOUT.y + 38) < ROUNDABOUT.outerRadius + 55;
       const wideShot =
@@ -428,27 +416,6 @@ export class PawRallyEngine {
         );
       }
     }
-
-    const challengeName = CHALLENGE_NAMES[obstacle.type];
-    const isDynamicHit =
-      (obstacle.type === 'tramCrossing' ||
-        obstacle.type === 'duckCrosswalk' ||
-        obstacle.type === 'gorani' ||
-        obstacle.type === 'kickrani') &&
-      strength > 85;
-    if (
-      visible &&
-      challengeName &&
-      !this.race.arrivals.length &&
-      strength > 85 &&
-      (isDynamicHit || racer.vy < 90) &&
-      this.race.time - this.lastChallengeNotice > (isDynamicHit ? 0.65 : 1.1)
-    ) {
-      this.lastChallengeNotice = this.race.time;
-      this.eventMessage = isDynamicHit
-        ? `${racer.name} · ${challengeName}와 충돌!`
-        : `${racer.name} · ${challengeName}에 제동`;
-    }
   };
 
   private simulate(delta: number): void {
@@ -460,7 +427,6 @@ export class PawRallyEngine {
       for (const result of results) {
         this.race.arrivals.push(result);
         const position = this.race.arrivals.length;
-        this.eventMessage = `${position}위 ${result.name} 완주`;
         this.sound.tone(position === 1 ? 720 : 490, 0.17, 0.055);
         if (position === 1) this.sound.tone(960, 0.22, 0.045, 0.13);
       }
@@ -468,7 +434,6 @@ export class PawRallyEngine {
         const lastArrival = this.race.arrivals.at(-1);
         this.race.state = 'finished';
         this.race.time = Math.max(this.race.time, (lastArrival?.time ?? this.race.time) + 0.56);
-        this.eventMessage = '';
         this.showPodium = true;
         this.emitSnapshot();
         break;
@@ -552,13 +517,13 @@ export class PawRallyEngine {
         this.race.state === 'finished' && lastArrival?.time != null
           ? lastArrival.time
           : this.race.time,
-      eventMessage: this.eventMessage,
       countdownDigit: this.countdownDigit,
       rankings: this.buildRankings(),
       finishedCount: this.race.arrivals.length,
       totalCount: this.race.racers.length,
       champion,
       showPodium: this.showPodium,
+      isInspecting: this.inspectY !== null,
       soundOn: this.sound.isEnabled,
     };
   }
@@ -579,7 +544,6 @@ export class PawRallyEngine {
       if (this.race.countdownLeft <= 0) {
         this.race.state = 'running';
         this.countdownDigit = null;
-        this.eventMessage = '빙판과 눈밭을 지나 계곡 갈림길로 내려갑니다.';
         this.sound.tone(840, 0.2, 0.05);
         this.emitSnapshot();
       } else {

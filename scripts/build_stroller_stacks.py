@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""PAW RALLY 공식 개모차 + 반려동물 12종 Sprite-Stacking 에셋 생성 스크립트.
+"""PAW RALLY 공식 개모차 + 반려동물 16종(주인공 4종 + 일반 12종) Sprite-Stacking 에셋 생성 스크립트.
 
 `.agents/skills/sprite-stacking/scripts/articulate.py`의 `VoxelVolume`을 사용하여:
 1. 공통 3륜 개모차 섀시 슬라이스 스트립 (`stroller_chassis.png`)
 2. 유모차 바구니·차양막 패브릭 휘도 슬라이스 스트립 (`stroller_fabric.png` — 런타임 컬러 틴팅용)
-3. 강아지 6종 + 고양이 6종 = 총 12종 탑승 캐릭터 슬라이스 스트립 (`{breed}.png`)
+3. 주인공 4종(밍키·몽실·소풍이·루피) + 일반 12종 = 총 16종 탑승 캐릭터 슬라이스 스트립 (`{breed}.png`)
 을 동일한 정규화 규격 (W=34, L=46, H=42, 대칭 중심축 cx=16.5, 바닥 기준선 z=1)으로 생성한다.
 """
 from __future__ import annotations
@@ -287,7 +287,198 @@ def add_cat_tail(vol: TaggedStrollerVolume, base_col, tip_col=None, side: int = 
 
 
 # ---------------------------------------------------------------------------
-# 12종 개별 캐릭터 스컬프터
+# 주인공 4인방 스컬프터 (밍키 · 몽실 · 소풍이 · 루피)
+# ---------------------------------------------------------------------------
+
+def rider_minky(vol: TaggedStrollerVolume):
+    """주인공 1. 밍키 (강아지): 복슬한 크림 코트 + 왼쪽 살구베이지 처진 귀 & 오른쪽 쫑긋 접힌 크림 귀 + 다정한 미소."""
+    cream = (250, 239, 218)
+    cream_hi = (255, 249, 236)
+    cream_sh = (224, 204, 176)
+    apricot_ear = (222, 174, 122)
+    apricot_dark = (192, 140, 92)
+    inner_pink = (224, 144, 138)
+
+    # 복슬한 몸통 & 앞가슴 털뭉치
+    vol.paint_rrect(10.0, 23.0, 18.2, 31.2, 13, 22, r=5.0, col=cream)
+    vol.paint_tuft(16.5, 31.0, 19.8, rx=5.2, ry=3.0, rz=2.6, col_main=cream_hi, col_hi=cream_hi, col_sh=cream_sh, seed=31, jitter=0.16)
+    add_paws_on_rim(vol, cream_hi, toe_col=(206, 176, 144))
+
+    # 복슬복슬한 말티푸 머리 & 정수리 컬 볼륨 (눈 위를 가리지 않도록 cy=25.8 배치)
+    vol.paint_tuft(16.5, 25.8, 28.2, rx=7.2, ry=5.4, rz=5.6, col_main=cream, col_hi=cream_hi, col_sh=cream_sh, seed=37, jitter=0.18)
+    vol.paint_rrect(9.8, 23.2, 21.6, 33.6, 22.2, 32.4, r=5.8, col=cream, taper_top=2.1, taper_bottom=1.2)
+    vol.paint_tuft(16.2, 26.8, 32.4, rx=4.6, ry=3.5, rz=2.1, col_main=cream_hi, col_hi=cream_hi, col_sh=cream_sh, seed=41, jitter=0.16)
+
+    # 시그니처 1: 화면 왼쪽(x < 16.5) 살구·베이지 브라운 복슬 처진 귀!
+    vol.paint_rrect(6.4, 10.2, 23.6, 30.8, 23.8, 31.6, r=1.9, col=apricot_ear, taper_top=1.0, taper_bottom=1.0)
+    vol.paint_tuft(8.0, 27.0, 27.4, rx=2.3, ry=3.3, rz=3.8, col_main=apricot_ear, col_hi=cream, col_sh=apricot_dark, seed=43, jitter=0.16)
+
+    # 시그니처 2: 화면 오른쪽(x > 16.5) 위로 쫑긋 들려 끝이 귀엽게 접힌 크림 귀 + 속귀 포인트!
+    for dz in range(0, 6):
+        z = 31 + dz
+        ecx = 21.2 + dz * 0.42
+        vol.paint_rrect(ecx - 2.2, ecx + 2.2, 25.0, 29.8, z, z, r=1.3, col=cream_hi if dz >= 3 else cream)
+        if 1 <= dz <= 4:
+            vol.paint_rrect(ecx - 1.2, ecx + 1.0, 28.2, 30.2, z, z, r=0.7, col=inner_pink)
+    vol.paint_rrect(23.2, 26.4, 25.4, 29.6, 32.5, 35.2, r=1.4, col=cream_hi)
+
+    # 앙증맞고 동그란 크림 주둥이 + 초롱한 눈망울 + 다문 미소 (얼굴 맨 앞 레이어로 선명하게 마감)
+    vol.paint_rrect(12.8, 20.2, 31.6, 35.8, 23.0, 27.2, r=2.7, col=cream_hi)
+    vol.paint_box(15.2, 17.8, 35.1, 35.9, 23.8, 24.4, (96, 66, 56))
+    vol.paint_box(15.4, 17.6, 35.2, 36.3, 25.8, 26.9, (28, 20, 20))
+    for ex in [13.0, 20.0]:
+        vol.paint_box(ex - 0.7, ex + 0.7, 32.8, 34.1, 27.1, 29.0, (32, 20, 18))
+        vol.paint_voxel(ex - 0.4, 34.1, 29.0, (255, 255, 255))
+
+    # 폭신하게 말려 올라간 크림 꼬리
+    vol.paint_tuft(18.2, 15.8, 23.2, rx=2.8, ry=2.8, rz=3.2, col_main=cream, col_hi=cream_hi, col_sh=cream_sh, seed=47, jitter=0.18)
+
+
+def rider_mongsil(vol: TaggedStrollerVolume):
+    """주인공 2. 몽실 (강아지): 순백색 복슬 코트 + 양옆 대칭 하얀 처진 귀 + 핑크 혀 활짝 웃는 표정."""
+    white = (250, 251, 254)
+    white_hi = (255, 255, 255)
+    white_sh = (214, 222, 234)
+    ear_crease = (182, 190, 204)
+
+    # 순백 몸통 & 폭신한 앞가슴 털
+    vol.paint_rrect(10.0, 23.0, 18.2, 31.2, 13, 22, r=5.0, col=white)
+    vol.paint_tuft(16.5, 31.0, 19.8, rx=5.4, ry=3.0, rz=2.6, col_main=white_hi, col_hi=white_hi, col_sh=white_sh, seed=53, jitter=0.16)
+    add_paws_on_rim(vol, white_hi, toe_col=(204, 212, 224))
+
+    # 동글동글 순백 말티즈/꼬똥 헤드 (눈 위가 시원하게 드러나도록 cy=25.8 배치)
+    vol.paint_tuft(16.5, 25.8, 28.0, rx=7.1, ry=5.4, rz=5.6, col_main=white, col_hi=white_hi, col_sh=white_sh, seed=59, jitter=0.16)
+    vol.paint_rrect(10.0, 23.0, 21.6, 33.6, 22.2, 32.5, r=5.8, col=white, taper_top=2.2, taper_bottom=1.2)
+    vol.paint_tuft(16.5, 26.8, 32.2, rx=4.6, ry=3.5, rz=2.0, col_main=white_hi, col_hi=white_hi, col_sh=white_sh, seed=61, jitter=0.15)
+
+    # 양옆으로 나란히 폭신하게 내려오는 순백 처진 귀 + 볼과 귀 경계 소프트 음영 라인!
+    for px0, px1, tcx, cx_line, sd in [(6.2, 9.8, 7.8, 10.0, 67), (23.2, 26.8, 25.2, 23.0, 71)]:
+        vol.paint_rrect(px0, px1, 23.6, 30.8, 23.2, 31.6, r=1.9, col=white_hi, taper_top=1.1, taper_bottom=0.9)
+        vol.paint_tuft(tcx, 27.0, 27.0, rx=2.2, ry=3.3, rz=3.8, col_main=white, col_hi=white_hi, col_sh=white_sh, seed=sd, jitter=0.16)
+        vol.paint_box(cx_line - 0.3, cx_line + 0.3, 28.5, 32.4, 24.0, 29.8, ear_crease)
+
+    # 통통한 주둥이 + 핑크 혀를 내밀고 활짝 웃는 몽실 시그니처 표정!
+    vol.paint_rrect(12.8, 20.2, 31.6, 35.8, 23.0, 27.2, r=2.7, col=white_hi)
+    vol.paint_box(14.8, 18.2, 33.8, 35.6, 22.8, 24.6, (128, 40, 48))
+    vol.paint_box(15.1, 17.9, 34.5, 36.3, 22.0, 24.0, (255, 107, 126))
+    vol.paint_box(15.4, 17.6, 35.2, 36.3, 25.8, 26.9, (26, 22, 26))
+    for ex in [13.0, 20.0]:
+        vol.paint_box(ex - 0.7, ex + 0.7, 32.8, 34.1, 27.1, 29.0, (26, 22, 26))
+        vol.paint_voxel(ex - 0.4, 34.1, 29.0, (255, 255, 255))
+
+    # 복슬한 순백 꼬리
+    vol.paint_tuft(15.0, 15.8, 23.2, rx=2.8, ry=2.8, rz=3.2, col_main=white, col_hi=white_hi, col_sh=white_sh, seed=73, jitter=0.18)
+
+
+def rider_sopung(vol: TaggedStrollerVolume):
+    """주인공 3. 소풍이 (고양이): 삼색 고등어 태비(회갈색 줄무늬 + 이마·옆구리 오렌지 패치 + 하얀 가슴) + 호박색 눈 + 줄무늬 꼬리."""
+    white = (250, 250, 252)
+    tabby_base = (134, 122, 108)
+    tabby_dark = (68, 60, 56)
+    calico_org = (242, 154, 74)
+    amber_eye = (244, 182, 46)
+
+    # 하얀 앞가슴 & 등·옆구리 삼색 태비 패치
+    vol.paint_rrect(10.5, 22.5, 18.5, 31.2, 13, 22, r=4.8, col=white)
+    vol.paint_rrect(10.2, 16.2, 18.5, 26.8, 14, 21.5, r=3.2, col=tabby_base)
+    vol.paint_rrect(16.8, 22.8, 18.5, 26.8, 14, 21.5, r=3.2, col=tabby_base)
+    vol.paint_rrect(10.2, 14.4, 23.0, 29.5, 16, 20.8, r=2.2, col=calico_org)
+    vol.paint_rrect(18.5, 22.8, 21.5, 28.0, 15, 20.2, r=2.4, col=calico_org)
+    for z_st in [16.2, 18.8]:
+        vol.paint_box(10.5, 22.5, 19.2, 24.5, z_st, z_st + 0.7, tabby_dark)
+
+    # 복슬한 하얀 앞가슴 & 하얀 앞발(오렌지 손목 포인트)
+    vol.paint_rrect(12.2, 20.8, 26.5, 33.0, 15, 21.8, r=3.6, col=white)
+    add_paws_on_rim(vol, white, right_col=white, toe_col=(216, 192, 188))
+    vol.paint_box(19.2, 22.5, 33.0, 34.6, 19.8, 21.0, calico_org)
+
+    # 머리: 하얀 볼·주둥이 바탕 + 따뜻한 회갈색 고등어 태비 캡 + 이마 중앙~왼쪽 오렌지 불꽃 패치!
+    vol.paint_rrect(9.8, 23.2, 21.5, 33.8, 22, 31.6, r=5.8, col=white, taper_top=2.0, taper_bottom=1.2)
+    vol.paint_rrect(9.8, 23.2, 21.5, 33.4, 26.8, 31.6, r=5.4, col=tabby_base, taper_top=2.0)
+    vol.paint_rrect(9.8, 12.6, 24.5, 32.8, 24.8, 27.5, r=2.0, col=tabby_base)
+    vol.paint_rrect(20.4, 23.2, 24.5, 32.8, 24.8, 27.5, r=2.0, col=tabby_base)
+    vol.paint_rrect(12.2, 20.8, 29.8, 34.3, 22.2, 26.8, r=3.6, col=white)
+    vol.paint_box(15.3, 17.7, 30.5, 34.2, 26.5, 28.2, white)
+
+    # 소풍이 시그니처 이마 오렌지 패치 + 진한 태비 줄무늬!
+    vol.paint_rrect(13.4, 17.0, 24.5, 33.6, 28.0, 31.6, r=1.6, col=calico_org)
+    for sx in [11.8, 18.2, 20.4]:
+        vol.paint_box(sx - 0.35, sx + 0.35, 24.5, 33.5, 28.8, 31.5, tabby_dark)
+    for z_st in [25.6, 27.2]:
+        vol.paint_box(9.8, 11.2, 26.8, 31.8, z_st, z_st + 0.6, tabby_dark)
+        vol.paint_box(21.8, 23.2, 26.8, 31.8, z_st, z_st + 0.6, tabby_dark)
+
+    add_cat_eyes_and_nose(vol, amber_eye, nose_col=(246, 154, 168))
+    add_cat_ears(vol, (112, 100, 90), right_col=(112, 100, 90), inner_col=(248, 164, 174))
+
+    # 위로 매끈하게 세운 회갈색+검정 링 줄무늬 꼬리 (분절 튜브로 허공 돌출 없이 조형!)
+    tail_pts = [
+        (18.5, 17.5, 16.5),
+        (20.8, 15.8, 19.2),
+        (22.6, 14.8, 22.0),
+        (23.8, 15.0, 24.8),
+        (24.0, 15.4, 27.2),
+        (23.2, 16.0, 29.2),
+    ]
+    for idx in range(len(tail_pts) - 1):
+        seg_col = tabby_dark if idx % 2 == 1 else tabby_base
+        vol.paint_tube(tail_pts[idx], tail_pts[idx + 1], 1.25 if idx < 4 else 1.15, seg_col)
+
+
+def rider_loopy(vol: TaggedStrollerVolume):
+    """주인공 4. 루피 (고양이): 크림·살구 치즈태비 코트 + 하얀 가슴·양말 + 오른쪽 눈 윙크 표정!"""
+    cream_ginger = (244, 206, 162)
+    ginger_stripe = (206, 144, 88)
+    white = (252, 248, 242)
+    amber_eye = (242, 178, 42)
+    wink_dark = (38, 24, 20)
+
+    # 따뜻한 크림살구 태비 몸통 + 하얀 앞가슴 & 양말 앞발
+    vol.paint_rrect(10.5, 22.5, 18.5, 31.2, 13, 22, r=4.8, col=cream_ginger)
+    for z_st in [15.5, 18.0, 20.2]:
+        vol.paint_box(10.5, 22.5, 19.5, 27.5, z_st, z_st + 0.65, ginger_stripe)
+    vol.paint_rrect(12.2, 20.8, 26.5, 33.0, 15, 21.8, r=3.6, col=white)
+    add_paws_on_rim(vol, white, toe_col=(222, 186, 156))
+
+    # 머리 & 크림화이트 주둥이 + 연한 살구 태비 줄무늬
+    vol.paint_rrect(9.8, 23.2, 21.5, 33.8, 22, 31.6, r=5.8, col=cream_ginger, taper_top=2.0, taper_bottom=1.2)
+    vol.paint_rrect(11.8, 21.2, 29.8, 34.3, 22.2, 26.8, r=3.8, col=white)
+    # 윙크 눈매 주변 밝은 크림 볼살 + 미간 하얀 블레이즈
+    vol.paint_rrect(18.0, 22.2, 31.8, 33.8, 26.6, 29.0, r=1.4, col=(250, 232, 204))
+    vol.paint_box(15.6, 17.4, 30.2, 34.1, 26.5, 29.2, white)
+    for sx in [13.8, 16.5, 19.2]:
+        vol.paint_box(sx - 0.35, sx + 0.35, 24.8, 33.5, 29.2, 31.5, ginger_stripe)
+    for z_st in [24.8, 26.6]:
+        vol.paint_box(9.8, 11.2, 27.0, 31.8, z_st, z_st + 0.6, ginger_stripe)
+        vol.paint_box(21.8, 23.2, 27.0, 31.8, z_st, z_st + 0.6, ginger_stripe)
+
+    # 핑크 코 + 왼쪽 눈(x=13.0)은 초롱한 호박색 오픈, 오른쪽 눈(x=20.0)은 시그니처 윙크!
+    vol.paint_box(15.6, 17.4, 34.0, 35.1, 25.5, 26.5, (246, 154, 168))
+    vol.paint_box(13.0 - 0.8, 13.0 + 0.8, 32.6, 34.0, 27.0, 28.9, amber_eye)
+    vol.paint_box(13.0 - 0.3, 13.0 + 0.3, 33.3, 34.1, 27.2, 28.6, (24, 26, 32))
+    vol.paint_voxel(12.5, 34.0, 28.9, (255, 255, 255))
+    # 오른쪽 눈 (선명한 윙크 눈매!)
+    vol.paint_box(18.6, 21.4, 32.8, 34.1, 27.6, 28.3, wink_dark)
+    vol.paint_voxel(21.5, 33.5, 28.3, wink_dark)
+
+    add_cat_ears(vol, cream_ginger, inner_col=(248, 164, 174))
+
+    # 위로 매끈하게 세운 크림+진저 링 줄무늬 꼬리 (분절 튜브 조형!)
+    tail_pts = [
+        (14.5, 17.5, 16.5),
+        (12.2, 15.8, 19.2),
+        (10.4, 14.8, 22.0),
+        (9.2, 15.0, 24.8),
+        (9.0, 15.4, 27.2),
+        (9.8, 16.0, 29.2),
+    ]
+    for idx in range(len(tail_pts) - 1):
+        seg_col = ginger_stripe if idx % 2 == 1 else cream_ginger
+        vol.paint_tube(tail_pts[idx], tail_pts[idx + 1], 1.25 if idx < 4 else 1.15, seg_col)
+
+
+# ---------------------------------------------------------------------------
+# 일반 12종 개별 캐릭터 스컬프터
 # ---------------------------------------------------------------------------
 
 def rider_corgi(vol: TaggedStrollerVolume):
@@ -578,17 +769,21 @@ def rider_scottish_fold(vol: TaggedStrollerVolume):
 
 
 BREED_BUILDERS = [
-    ("corgi", "웰시코기", "dog", "#27b0a2", rider_corgi),
-    ("tuxedoCat", "턱시도냥", "cat", "#ef767a", rider_tuxedo_cat),
-    ("shiba", "시바견", "dog", "#e76f51", rider_shiba),
+    ("minky", "밍키", "dog", "#27b0a2", rider_minky),
+    ("mongsil", "몽실", "dog", "#ef767a", rider_mongsil),
+    ("sopung", "소풍이", "cat", "#4f8fcb", rider_sopung),
+    ("loopy", "루피", "cat", "#8e7cc3", rider_loopy),
+    ("corgi", "웰시코기", "dog", "#e76f51", rider_corgi),
+    ("tuxedoCat", "턱시도냥", "cat", "#f4845f", rider_tuxedo_cat),
+    ("shiba", "시바견", "dog", "#e09f3e", rider_shiba),
     ("calicoCat", "삼색냥", "cat", "#f2b830", rider_calico_cat),
-    ("golden", "골든리트리버", "dog", "#4f8fcb", rider_golden),
+    ("golden", "골든리트리버", "dog", "#4ea8de", rider_golden),
     ("cheeseCat", "치즈냥", "cat", "#56b37f", rider_cheese_cat),
-    ("bichon", "비숑프리제", "dog", "#8e7cc3", rider_bichon),
+    ("bichon", "비숑프리제", "dog", "#b56576", rider_bichon),
     ("siameseCat", "샴고양이", "cat", "#5c7cfa", rider_siamese_cat),
     ("husky", "허스키", "dog", "#38a3a5", rider_husky),
     ("russianBlue", "러시안블루", "cat", "#d972a6", rider_russian_blue),
-    ("pug", "퍼그", "dog", "#e09f3e", rider_pug),
+    ("pug", "퍼그", "dog", "#43aa8b", rider_pug),
     ("scottishFold", "스코티시폴드", "cat", "#7bc950", rider_scottish_fold),
 ]
 
@@ -678,7 +873,7 @@ def render_preview(strip: np.ndarray, angle_deg: float, squash: float = 0.66, sp
 
 
 def main():
-    p = argparse.ArgumentParser(description="Build 12 Paw Rally sprite-stacked stroller assets.")
+    p = argparse.ArgumentParser(description="Build 16 Paw Rally sprite-stacked stroller assets.")
     p.add_argument(
         "--out",
         type=Path,
@@ -727,10 +922,10 @@ def main():
         scale = 3
         col_w, row_h = 310, 310
         cols = 4
-        rows = 3
+        rows = math.ceil(len(composites) / cols)
         sheet = Image.new("RGBA", (col_w * cols, row_h * rows + 50), (242, 248, 249, 255))
         draw = ImageDraw.Draw(sheet)
-        draw.text((20, 14), "PAW RALLY 12 Breeds Normalization & Baseline Check (-35 deg Concept / 0 deg Front)", fill=(24, 48, 44, 255))
+        draw.text((20, 14), f"PAW RALLY {len(composites)} Breeds Normalization & Baseline Check (-35 deg / 0 deg Front)", fill=(24, 48, 44, 255))
 
         for idx, (breed_id, ko_name, kind, comp) in enumerate(composites):
             c = idx % cols

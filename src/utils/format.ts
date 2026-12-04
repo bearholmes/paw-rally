@@ -3,7 +3,7 @@ import { FINISH, START, clamp } from '../engine/physics';
 export const MIN_RACERS = 2;
 export const MAX_RACERS = 32;
 export const MAX_NAME_LENGTH = 30;
-export const DEFAULT_NAMES = ['초코', '두부', '모찌', '감자', '호두', '치즈'] as const;
+export const DEFAULT_NAMES = ['밍키', '몽실', '소풍이', '루피'] as const;
 
 export function parseNames(rawText: string): string[] {
   return rawText

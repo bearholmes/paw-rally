@@ -9,7 +9,6 @@ interface StandingsPanelProps {
   totalCount: number;
   status: RaceStatus;
   copied: boolean;
-  eventMessage: string;
   rankingListRef: RefObject<HTMLOListElement | null>;
   onCopyResults: () => void;
 }
@@ -20,7 +19,6 @@ export function StandingsPanel({
   totalCount,
   status,
   copied,
-  eventMessage,
   rankingListRef,
   onCopyResults,
 }: StandingsPanelProps) {
@@ -82,12 +80,6 @@ export function StandingsPanel({
           );
         })}
       </ol>
-
-      {eventMessage && (
-        <div id="event" className="race-note" role="status">
-          {eventMessage}
-        </div>
-      )}
     </section>
   );
 }
