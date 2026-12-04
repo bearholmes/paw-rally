@@ -78,7 +78,7 @@ export function RaceStage({
   } = snapshot;
   const pauseLabel = status === 'paused' ? '계속 진행' : '일시 정지';
   const canPause = status === 'running' || status === 'paused';
-  const canInspectMap = status === 'ready' || status === 'finished';
+  const canInspectMap = status !== 'running';
   const podiumVisible = showPodium && champion !== null;
   const runnersUp = rankings.slice(1);
 

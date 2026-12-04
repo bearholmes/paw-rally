@@ -206,6 +206,10 @@ export class PawRallyEngine {
   togglePause(): void {
     if (this.race.state !== 'running' && this.race.state !== 'paused') return;
     this.race.state = this.race.state === 'running' ? 'paused' : 'running';
+    if (this.race.state === 'running') {
+      // 재개하면 리더 추적 카메라로 복귀하므로 정지 중 살펴본 위치는 버린다.
+      this.inspectY = null;
+    }
     this.race.accumulator = 0;
     this.emitSnapshot();
     this.requestPaint();
@@ -223,7 +227,7 @@ export class PawRallyEngine {
   }
 
   inspectAtMinimapY(localY: number): void {
-    if (this.race.state !== 'ready' && this.race.state !== 'finished') return;
+    if (this.race.state === 'running') return;
     const wasInspecting = this.inspectY !== null;
     const pad = 6;
     const usableHeight = Math.max(1, this.mapSize.height - pad * 2);
@@ -315,12 +319,11 @@ export class PawRallyEngine {
   }
 
   private moveCamera(delta: number, snap = false): boolean {
-    const inspecting =
-      (this.race.state === 'ready' || this.race.state === 'finished') && this.inspectY !== null;
+    const inspecting = this.race.state !== 'running' && this.inspectY !== null;
     if (!snap && !inspecting && this.race.state !== 'running' && this.race.state !== 'finished') {
       return false;
     }
-    if ((this.race.state === 'ready' && !inspecting) || this.race.state === 'countdown') {
+    if ((this.race.state === 'ready' || this.race.state === 'countdown') && !inspecting) {
       return this.positionSummit();
     }
 
@@ -579,7 +582,10 @@ export class PawRallyEngine {
 
   private animate = (now: number): void => {
     this.rafId = null;
-    const delta = this.lastTick ? clamp((now - this.lastTick) / 1000, 0, 0.06) : 0;
+    // on-demand 프레임의 첫 틱은 lastTick이 0이라 delta가 0이 되는데,
+    // easing 기반 카메라 이동이 한 프레임도 진행되지 않아 루프가 바로
+    // 멈추므로(미니맵 클릭 무반응) 공칭 델타로 시작한다.
+    const delta = this.lastTick ? clamp((now - this.lastTick) / 1000, 0, 0.06) : 1 / 60;
     this.lastTick = now;
 
     if (this.race.state === 'countdown') {
@@ -587,6 +593,8 @@ export class PawRallyEngine {
       if (this.race.countdownLeft <= 0) {
         this.race.state = 'running';
         this.countdownDigit = null;
+        // 출발과 함께 리더 추적 카메라로 전환하므로 카운트다운 중 살펴본 위치는 버린다.
+        this.inspectY = null;
         this.sound.tone(840, 0.2, 0.05);
         this.emitSnapshot();
       } else {
