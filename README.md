@@ -82,3 +82,7 @@ npm run dev
 | `npm run lint:fix`     | ESLint 자동 수정 실행                                |
 | `npm run format`       | Prettier 코드 포맷팅 적용                            |
 | `npm run format:check` | Prettier 포맷팅 검사                                 |
+
+## GitHub Pages 배포
+
+저장소의 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 설정합니다. `main` 브랜치에 푸시하거나 Actions에서 **Deploy to GitHub Pages**를 수동 실행하면 빌드 결과가 배포됩니다. 배포 주소는 https://bearholmes.github.io/paw-rally/ 입니다. 저장소 이름이나 도메인을 변경하면 `index.html`의 Open Graph 이미지 주소도 수정하세요.
