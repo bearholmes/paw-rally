@@ -4,7 +4,7 @@
 `.agents/skills/sprite-stacking/scripts/articulate.py`의 `VoxelVolume`을 사용하여:
 1. 공통 3륜 개모차 섀시 슬라이스 스트립 (`stroller_chassis.png`)
 2. 유모차 바구니·차양막 패브릭 휘도 슬라이스 스트립 (`stroller_fabric.png` — 런타임 컬러 틴팅용)
-3. 주인공 4종(밍키·몽실·소풍이·루피) + 일반 12종 = 총 16종 탑승 캐릭터 슬라이스 스트립 (`{breed}.png`)
+3. 주인공 4종(밍키·몽실·소풍·루피) + 일반 12종 = 총 16종 탑승 캐릭터 슬라이스 스트립 (`{breed}.png`)
 을 동일한 정규화 규격 (W=34, L=46, H=42, 대칭 중심축 cx=16.5, 바닥 기준선 z=1)으로 생성한다.
 """
 from __future__ import annotations
@@ -287,7 +287,7 @@ def add_cat_tail(vol: TaggedStrollerVolume, base_col, tip_col=None, side: int = 
 
 
 # ---------------------------------------------------------------------------
-# 주인공 4인방 스컬프터 (밍키 · 몽실 · 소풍이 · 루피)
+# 주인공 4인방 스컬프터 (밍키 · 몽실 · 소풍 · 루피)
 # ---------------------------------------------------------------------------
 
 def rider_minky(vol: TaggedStrollerVolume):
@@ -371,7 +371,7 @@ def rider_mongsil(vol: TaggedStrollerVolume):
 
 
 def rider_sopung(vol: TaggedStrollerVolume):
-    """주인공 3. 소풍이 (고양이): 삼색 고등어 태비(회갈색 줄무늬 + 이마·옆구리 오렌지 패치 + 하얀 가슴) + 호박색 눈 + 줄무늬 꼬리."""
+    """주인공 3. 소풍 (고양이): 삼색 고등어 태비(회갈색 줄무늬 + 이마·옆구리 오렌지 패치 + 하얀 가슴) + 호박색 눈 + 줄무늬 꼬리."""
     white = (250, 250, 252)
     tabby_base = (134, 122, 108)
     tabby_dark = (68, 60, 56)
@@ -400,7 +400,7 @@ def rider_sopung(vol: TaggedStrollerVolume):
     vol.paint_rrect(12.2, 20.8, 29.8, 34.3, 22.2, 26.8, r=3.6, col=white)
     vol.paint_box(15.3, 17.7, 30.5, 34.2, 26.5, 28.2, white)
 
-    # 소풍이 시그니처 이마 오렌지 패치 + 진한 태비 줄무늬!
+    # 소풍 시그니처 이마 오렌지 패치 + 진한 태비 줄무늬!
     vol.paint_rrect(13.4, 17.0, 24.5, 33.6, 28.0, 31.6, r=1.6, col=calico_org)
     for sx in [11.8, 18.2, 20.4]:
         vol.paint_box(sx - 0.35, sx + 0.35, 24.5, 33.5, 28.8, 31.5, tabby_dark)
@@ -771,7 +771,7 @@ def rider_scottish_fold(vol: TaggedStrollerVolume):
 BREED_BUILDERS = [
     ("minky", "밍키", "dog", "#8e7cc3", rider_minky),
     ("mongsil", "몽실", "dog", "#ef767a", rider_mongsil),
-    ("sopung", "소풍이", "cat", "#4f8fcb", rider_sopung),
+    ("sopung", "소풍", "cat", "#4f8fcb", rider_sopung),
     ("loopy", "루피", "cat", "#27b0a2", rider_loopy),
     ("corgi", "코코", "dog", "#e76f51", rider_corgi),
     ("siameseCat", "초코", "cat", "#5c7cfa", rider_siamese_cat),
