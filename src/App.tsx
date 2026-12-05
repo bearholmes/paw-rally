@@ -203,8 +203,9 @@ export function App() {
   }, [engine]);
 
   const handleCloseIntro = useCallback(() => {
+    engine.unlockSound();
     setShowIntro(false);
-  }, []);
+  }, [engine]);
 
   return (
     <>

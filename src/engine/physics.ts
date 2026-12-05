@@ -9,6 +9,7 @@ import type {
   ImpactCallback,
   Obstacle,
   PegObstacle,
+  RaceEventCallback,
   RaceState,
   Racer,
   RoadTruckObstacle,
@@ -1185,6 +1186,7 @@ function obstacleHorizontalRange(item: Obstacle): number {
 function stepRoamers(
   roamers: RoamingHazard[],
   activeRacers: Racer[],
+  onEvent: RaceEventCallback = () => {},
   random: () => number = Math.random,
 ): void {
   for (const roamer of roamers) {
@@ -1222,6 +1224,7 @@ function stepRoamers(
         roamer.chargeTargetId = target.id;
         roamer.chargeTimer = 0.72;
         roamer.charging = true;
+        onEvent({ type: 'roamerCharge', kind: roamer.type, x: roamer.x, y: roamer.y });
       }
     }
 
@@ -1352,7 +1355,11 @@ function stepRoamers(
   }
 }
 
-export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): Racer[] {
+export function stepRace(
+  race: RaceState,
+  onImpact: ImpactCallback = () => {},
+  onEvent: RaceEventCallback = () => {},
+): Racer[] {
   const { racers, roamers, time, phase } = race;
   resetStepCache();
   activeRacersBuffer.length = 0;
@@ -1368,7 +1375,7 @@ export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): 
   const previousY = previousYBuffer;
   const current = fordFlow(time, phase);
 
-  stepRoamers(roamers, active);
+  stepRoamers(roamers, active, onEvent);
 
   for (const racer of active) {
     const before = racer.y;
@@ -1397,6 +1404,7 @@ export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): 
       racer.jumped = true;
       racer.vy = Math.min(racer.vy, Math.max(205, racer.vy * 0.45));
       racer.liftSpeed = 126;
+      onEvent({ type: 'speedBump', x: racer.x, y: racer.y });
     }
 
     for (const obstacle of COURSE) {

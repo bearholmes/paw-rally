@@ -223,6 +223,12 @@ export type Obstacle =
 
 export type ImpactSource = Obstacle | RoamingHazard;
 
+export type RaceEvent =
+  | { type: 'roamerCharge'; kind: RoamerKind; x: number; y: number }
+  | { type: 'speedBump'; x: number; y: number };
+
+export type RaceEventCallback = (event: RaceEvent) => void;
+
 export interface Racer {
   id: number;
   name: string;

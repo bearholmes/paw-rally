@@ -178,8 +178,8 @@ export function RaceStage({
             className="icon-button square sound-button"
             type="button"
             aria-pressed={soundOn}
-            aria-label={soundOn ? '효과음 끄기' : '효과음 켜기'}
-            title={soundOn ? '효과음 끄기' : '효과음 켜기'}
+            aria-label={soundOn ? '사운드 끄기' : '사운드 켜기'}
+            title={soundOn ? '사운드 끄기' : '사운드 켜기'}
             onClick={onToggleSound}
           >
             <SpeakerIcon muted={!soundOn} />

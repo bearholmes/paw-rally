@@ -1,17 +1,24 @@
 import { formatTime, progressAt } from '../utils/format';
 import { SoundController } from './audio';
 import {
+  DUCK_CROSSWALK,
   FINISH,
+  ICE_RUN,
   ROUNDABOUT,
   SPLITS,
   START,
   STEP,
+  TRAM_CROSSING,
   WIDTH,
   clamp,
+  duckCrosswalkState,
+  fordDepth,
+  iceEdges,
   makeRacers,
   makeRoamers,
   stepRace,
   trackCenter,
+  tramCrossingState,
   zoneAt,
 } from './physics';
 import { drawMinimap, drawTrack } from './renderer';
@@ -19,6 +26,7 @@ import { ensureStrollerAssetsLoaded, subscribeStrollerAssets } from './strollerS
 import type {
   CanvasSize,
   ImpactSource,
+  RaceEvent,
   RaceHudSnapshot,
   RaceState,
   Racer,
@@ -95,6 +103,13 @@ export class PawRallyEngine {
   private lastUiSync = 0;
   private needsPaint = true;
   private lastClick = -5;
+  private lastAlert = -5;
+  private lastBump = -5;
+  private lastTramBell = -5;
+  private lastDuckQuack = -5;
+  private lastOvertake = -5;
+  private tramPassPlayed = false;
+  private previousLeaderId: number | null = null;
   private countdownDigit: string | null = null;
   private showPodium = false;
   private inspectY: number | null = null;
@@ -123,12 +138,14 @@ export class PawRallyEngine {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(trackCanvas);
     this.resizeObserver.observe(minimapCanvas);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.handleResize();
     this.requestPaint();
   }
 
   detach(): void {
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -178,26 +195,37 @@ export class PawRallyEngine {
     ) {
       return;
     }
+    this.sound.unlock();
+    this.sound.stopBgm(0.08);
     this.previewSeed = Math.floor(Math.random() * 0xffffffff);
     this.setRacers(names, true);
     this.race.phase = (Math.random() - 0.5) * 0.75;
     this.race.state = 'countdown';
     this.race.countdownLeft = 2.7;
     this.lastClick = -5;
+    this.lastAlert = -5;
+    this.lastBump = -5;
+    this.lastTramBell = -5;
+    this.lastDuckQuack = -5;
+    this.lastOvertake = -5;
+    this.tramPassPlayed = false;
+    this.previousLeaderId = null;
     this.showPodium = false;
     this.inspectY = null;
     this.countdownDigit = '3';
-    this.sound.tone(440, 0.12, 0.05);
+    this.sound.playCountdownTick(3);
     this.emitSnapshot();
     this.requestPaint();
   }
 
   reset(names: string[]): void {
+    this.sound.stopBgm(0.18);
     this.race.state = 'ready';
     this.race.phase = 0;
     this.showPodium = false;
     this.inspectY = null;
     this.countdownDigit = null;
+    this.previousLeaderId = null;
     this.previewSeed = Math.floor(Math.random() * 0xffffffff);
     this.setRacers(names, false);
     this.emitSnapshot();
@@ -209,6 +237,10 @@ export class PawRallyEngine {
     if (this.race.state === 'running') {
       // 재개하면 리더 추적 카메라로 복귀하므로 정지 중 살펴본 위치는 버린다.
       this.inspectY = null;
+      this.sound.unlock();
+      this.sound.resumeBgm();
+    } else {
+      this.sound.pauseBgm();
     }
     this.race.accumulator = 0;
     this.emitSnapshot();
@@ -238,6 +270,10 @@ export class PawRallyEngine {
       this.emitSnapshot();
     }
     this.requestPaint();
+  }
+
+  unlockSound(): void {
+    this.sound.unlock();
   }
 
   async toggleSound(): Promise<void> {
@@ -310,6 +346,15 @@ export class PawRallyEngine {
     dimensions.height = height;
     dimensions.ratio = ratio;
   }
+
+  private handleVisibilityChange = (): void => {
+    if (this.race.state !== 'running') return;
+    if (document.hidden) {
+      this.sound.pauseBgm();
+    } else {
+      this.sound.resumeBgm();
+    }
+  };
 
   private handleResize(): void {
     if (!this.trackCanvas || !this.minimapCanvas) return;
@@ -426,34 +471,41 @@ export class PawRallyEngine {
     );
   }
 
-  private handleImpact = (racer: Racer, obstacle: ImpactSource, strength: number): void => {
-    const visible =
-      racer.x >= this.view.left &&
-      racer.x <= this.view.left + this.view.width / this.view.scale &&
-      racer.y >= this.view.camera &&
-      racer.y <= this.view.camera + this.view.height / this.view.scale;
+  private isPointVisible(x: number, y: number, margin = 0): boolean {
+    const viewWidth = this.view.width / this.view.scale;
+    const viewHeight = this.view.height / this.view.scale;
+    return (
+      x >= this.view.left - margin &&
+      x <= this.view.left + viewWidth + margin &&
+      y >= this.view.camera - margin &&
+      y <= this.view.camera + viewHeight + margin
+    );
+  }
 
-    if (visible && this.race.time - this.lastClick > 0.1) {
+  private panForX(x: number): number {
+    const viewWidth = Math.max(1, this.view.width / this.view.scale);
+    return clamp(((x - this.view.left) / viewWidth) * 2 - 1, -0.75, 0.75);
+  }
+
+  private handleImpact = (racer: Racer, obstacle: ImpactSource, strength: number): void => {
+    if (this.isPointVisible(racer.x, racer.y) && this.race.time - this.lastClick > 0.075) {
       this.lastClick = this.race.time;
-      if (obstacle.type === 'tramCrossing') {
-        this.sound.tone(195, 0.14, 0.045);
-        this.sound.tone(330, 0.11, 0.032, 0.04);
-      } else if (obstacle.type === 'gorani') {
-        this.sound.tone(380, 0.08, 0.036);
-        this.sound.tone(260, 0.1, 0.03, 0.04);
-      } else if (obstacle.type === 'kickrani') {
-        this.sound.tone(660, 0.06, 0.032);
-        this.sound.tone(520, 0.08, 0.03, 0.04);
-      } else if (obstacle.type === 'duckCrosswalk') {
-        // 오리 꽥꽥 리듬의 경쾌한 더블 톤
-        this.sound.tone(540, 0.07, 0.034);
-        this.sound.tone(485, 0.09, 0.032, 0.055);
-      } else {
-        this.sound.tone(
-          obstacle.type === 'rock' ? 160 : 290,
-          0.09,
-          Math.min(0.035, strength * 0.00009),
-        );
+      this.sound.playImpact(obstacle, zoneAt(racer.y), strength, this.panForX(racer.x));
+    }
+  };
+
+  private handleEvent = (event: RaceEvent): void => {
+    if (!this.isPointVisible(event.x, event.y, 48)) return;
+    const pan = this.panForX(event.x);
+    if (event.type === 'roamerCharge') {
+      if (this.race.time - this.lastAlert > 0.28) {
+        this.lastAlert = this.race.time;
+        this.sound.playRoamerAlert(event.kind, pan);
+      }
+    } else if (event.type === 'speedBump') {
+      if (this.race.time - this.lastBump > 0.14) {
+        this.lastBump = this.race.time;
+        this.sound.playSpeedBump(pan);
       }
     }
   };
@@ -463,19 +515,19 @@ export class PawRallyEngine {
     while (this.race.accumulator >= STEP) {
       this.race.time += STEP;
       this.race.accumulator -= STEP;
-      const results = stepRace(this.race, this.handleImpact);
+      const results = stepRace(this.race, this.handleImpact, this.handleEvent);
       for (const result of results) {
         result.finishIndex = this.race.arrivals.length;
         this.race.arrivals.push(result);
         const position = this.race.arrivals.length;
-        this.sound.tone(position === 1 ? 720 : 490, 0.17, 0.055);
-        if (position === 1) this.sound.tone(960, 0.22, 0.045, 0.13);
+        this.sound.playArrival(position);
       }
       if (this.race.arrivals.length === this.race.racers.length) {
         const lastArrival = this.race.arrivals.at(-1);
         this.race.state = 'finished';
         this.race.time = Math.max(this.race.time, (lastArrival?.time ?? this.race.time) + 0.56);
         this.showPodium = true;
+        this.sound.stopBgm(0.4);
         this.emitSnapshot();
         break;
       }
@@ -491,6 +543,88 @@ export class PawRallyEngine {
     this.race.leader = leader ?? this.race.arrivals[0] ?? null;
     const frontY = this.race.arrivals.length ? FINISH : (this.race.leader?.y ?? START);
     this.race.farthest = Math.max(this.race.farthest, frontY);
+
+    if (this.race.state === 'running') {
+      // 선두 역전 사운드 (출발 직후 혼전 구간 제외)
+      if (leader && this.race.arrivals.length === 0) {
+        if (
+          this.previousLeaderId !== null &&
+          this.previousLeaderId !== leader.id &&
+          this.race.time > 1.4 &&
+          this.race.time - this.lastOvertake > 0.9
+        ) {
+          this.lastOvertake = this.race.time;
+          this.sound.playOvertake();
+        }
+        this.previousLeaderId = leader.id;
+      }
+
+      // 도심 트램 건널목 경고벨 & 열차 통과음
+      const viewHeight = this.view.height / this.view.scale;
+      const tramVisible =
+        TRAM_CROSSING.y >= this.view.camera - 90 &&
+        TRAM_CROSSING.y <= this.view.camera + viewHeight + 90;
+      if (tramVisible) {
+        const tramStatus = tramCrossingState(
+          TRAM_CROSSING,
+          this.race.time,
+          this.race.phase,
+          this.race.tramTriggerTime,
+          this.race.farthest,
+        );
+        if (tramStatus.warning && this.race.time - this.lastTramBell >= 0.46) {
+          this.lastTramBell = this.race.time;
+          this.sound.playTramBell(this.panForX(TRAM_CROSSING.x));
+        }
+        if (tramStatus.tram) {
+          if (!this.tramPassPlayed) {
+            this.tramPassPlayed = true;
+            this.sound.playTramPass(this.panForX(tramStatus.tram.x));
+          }
+        } else {
+          this.tramPassPlayed = false;
+        }
+      }
+
+      // 횡단보도 오리떼 꽥꽥/삐약 환경음
+      const duckVisible =
+        DUCK_CROSSWALK.y >= this.view.camera - 70 &&
+        DUCK_CROSSWALK.y <= this.view.camera + viewHeight + 70;
+      if (duckVisible && this.race.time - this.lastDuckQuack >= 0.62) {
+        const duckStatus = duckCrosswalkState(
+          DUCK_CROSSWALK,
+          this.race.time,
+          this.race.phase,
+          this.race.duckTriggerTime,
+          this.race.farthest,
+        );
+        if (duckStatus.marching && duckStatus.ducks.length > 0) {
+          this.lastDuckQuack = this.race.time;
+          const sample = duckStatus.ducks[Math.floor(Math.random() * duckStatus.ducks.length)];
+          this.sound.playDuckQuack(this.panForX(sample.x), sample.kind === 'duckMom');
+        }
+      }
+
+      // 다이나믹 BGM & 지형 주행 환경음 텔레메트리 동기화
+      const focusRacer = leader ?? this.race.leader;
+      let onIce = false;
+      let inFord = false;
+      if (focusRacer) {
+        if (focusRacer.y > ICE_RUN.from && focusRacer.y < ICE_RUN.to) {
+          const [iceLeft, iceRight] = iceEdges(focusRacer.y);
+          onIce = focusRacer.x > iceLeft && focusRacer.x < iceRight;
+        }
+        inFord = fordDepth(focusRacer.x, focusRacer.y) > 0.08;
+      }
+      this.sound.updateRaceTelemetry({
+        active: true,
+        zoneIndex: zoneAt(this.race.farthest),
+        progress: progressAt(this.race.farthest),
+        leaderSpeed: focusRacer ? Math.hypot(focusRacer.vx, focusRacer.vy) : 0,
+        onIce,
+        inFord,
+      });
+    }
   }
 
   private buildRankings(): RankingEntry[] {
@@ -595,13 +729,14 @@ export class PawRallyEngine {
         this.countdownDigit = null;
         // 출발과 함께 리더 추적 카메라로 전환하므로 카운트다운 중 살펴본 위치는 버린다.
         this.inspectY = null;
-        this.sound.tone(840, 0.2, 0.05);
+        this.sound.playRaceStart();
+        this.sound.startBgm();
         this.emitSnapshot();
       } else {
         const digit = String(Math.ceil(this.race.countdownLeft / 0.9));
         if (this.countdownDigit !== digit) {
           this.countdownDigit = digit;
-          this.sound.tone(440, 0.12, 0.05);
+          this.sound.playCountdownTick(Number(digit));
           this.emitSnapshot();
         }
       }
