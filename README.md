@@ -1,88 +1,63 @@
-# PAW RALLY · 개모차 다운힐
+<div align="center">
+  <h1>PAW RALLY · 개모차 다운힐</h1>
+  <p>개모차가 결승선을 통과하는 순서로 결과를 정하는 다운힐 추첨 레이스</p>
+  <p>
+    <strong>Sprite-stacking PoC</strong> ·
+    <strong>제미나이 카본 중간–높음 설정으로 작업</strong>
+  </p>
+  <p>
+    <a href="https://bearholmes.github.io/paw-rally/"><strong>브라우저에서 레이스 시작</strong></a>
+    · <a href="#로컬에서-실행">로컬에서 실행</a>
+  </p>
+  <img src="src/assets/intro.jpg" alt="강아지와 고양이가 탄 네 대의 개모차가 산길에서 경주하는 게임 인트로" width="960" />
+</div>
 
-개모차가 설산 정상에서 굽은 슬로프와 침엽수 숲길, 도심 언덕길을 타고 결승선까지 내려오는 추첨 다운힐 레이스 웹 애플리케이션입니다. 결승선을 통과한 순서가 그대로 추첨 결과가 됩니다.
+## 레이스
 
-## 주요 기능
+참가자 이름을 한 줄에 하나씩 2–32명 입력하고 레이스를 시작하세요. 명단은 브라우저에 자동 저장되며, 완주 순서가 추첨 결과가 됩니다.
 
-- **참가자 관리**: 2명에서 최대 32명까지 이름을 한 줄에 하나씩 입력할 수 있으며, 입력한 명단은 브라우저 `localStorage`에 자동 저장됩니다.
-- **3개 테마 코스 & 동적 장애물**:
-  - **설산 슬로프**: 빙판 구간, 눈밭 감속, 굴러오는 눈덩이
-  - **침엽수 숲길**: 움직이는 통나무, 계곡 갈림길(다리 차단기 vs 흙길), 급류 여울
-  - **도심 언덕길**: 트램 건널목 차단봉, 교대 차단기, 공사장 갈림길(과속방지턱·물웅덩이 vs 공사 차량), 회전교차로
-- **실시간 순위 & 미니맵**: 실시간 순위 변동 애니메이션, 전체 코스 미니맵 및 현재 카메라 뷰포트 표시, 자동 선두 추적 카메라, 100% / 125% / 150% 배율 조절을 지원합니다.
-- **Web Audio 효과음**: 충돌·카운트다운·완주 효과음을 켜고 끌 수 있습니다.
-- **엔진과 UI 분리 구조**: 물리 시뮬레이션, 2D 캔버스 렌더링, 게임 루프를 독립된 TypeScript 엔진(`src/engine/`)으로 분리하고, React는 HUD 스냅샷을 구독해 UI만 선언적으로 렌더링합니다.
+| 코스 구간   | 주요 장애물                                            |
+| ----------- | ------------------------------------------------------ |
+| 설산 슬로프 | 미끄러운 빙판, 속도를 떨어뜨리는 눈밭, 굴러오는 눈덩이 |
+| 침엽수 숲길 | 움직이는 통나무, 계곡의 다리와 흙길 갈림길, 급류       |
+| 도심 언덕길 | 트램 건널목, 공사장 갈림길, 회전교차로                 |
 
-## 기술 스택
+- 실시간 순위표와 미니맵에서 참가자 위치를 확인할 수 있습니다.
+- 카메라는 선두를 자동으로 따라가며, 미니맵으로 다른 구간을 살펴볼 수 있습니다. 화면 배율은 100%, 125%, 150%를 지원합니다.
+- Web Audio API로 레이스 배경음악과 카운트다운, 충돌, 완주 효과음을 재생합니다.
 
-- **UI**: React 19, TypeScript
-- **번들러**: Vite 6
-- **렌더링 / 오디오**: HTML5 Canvas 2D, Web Audio API
-- **코드 품질**: ESLint 9 (Flat Config), TypeScript ESLint, Prettier
+## Sprite-stacking PoC
 
-## 프로젝트 구조
+이 프로젝트는 **제미나이 카본 중간–높음** 설정으로 작업한 **sprite-stacking 개념 검증(PoC)** 입니다. 높이별로 나눈 픽셀 아트 단면을 Canvas 2D에서 아래부터 겹쳐 쌓아 입체감을 만들고, 바라보는 방향이 달라지면 각 단면을 돌려 그립니다.
 
-```text
-paw-rally/
-├── index.html                  # 앱 진입 HTML
-├── package.json                # 의존성 및 스크립트 설정
-├── tsconfig.json               # TypeScript 프로젝트 레퍼런스 설정
-├── tsconfig.app.json           # 앱 소스 TypeScript 컴파일 옵션
-├── tsconfig.node.json          # Vite 설정 파일용 TypeScript 옵션
-├── vite.config.ts              # Vite 설정
-├── eslint.config.js            # ESLint 설정
-├── .prettierrc                 # Prettier 포매터 설정
-└── src/
-    ├── main.tsx                # React 진입점
-    ├── App.tsx                 # 최상위 레이아웃 및 엔진 연결
-    ├── styles/
-    │   └── global.css          # 전역 및 반응형 스타일
-    ├── engine/                 # React와 분리된 순수 TypeScript 게임 엔진
-    │   ├── index.ts            # 엔진 공개 API
-    │   ├── types.ts            # 코스·장애물·레이서·HUD 스냅샷 타입
-    │   ├── physics.ts          # 트랙 지형, 장애물 동역학, 충돌 및 물리 스텝
-    │   ├── renderer.ts         # 트랙 및 미니맵 Canvas 2D 렌더러
-    │   ├── audio.ts            # Web Audio API 효과음 컨트롤러
-    │   └── engine.ts           # 게임 루프, 카메라, 리사이즈, 상태 구독 발행
-    ├── components/             # React UI 컴포넌트
-    │   ├── IntroModal.tsx      # 시작 인트로 화면 모달
-    │   ├── SetupPanel.tsx      # 참가자 입력 및 시작 버튼
-    │   ├── RaceStage.tsx       # 경기장 캔버스, 미니맵, 카운트다운, 포디움, 배율·효과음 제어
-    │   └── StandingsPanel.tsx  # 실시간 순위표
-    └── utils/
-        ├── format.ts           # 참가자 파싱·검증, 시간·진행률 포맷팅
-        └── storage.ts          # localStorage 저장/복원 헬퍼
-```
+[Python 제작 스크립트](scripts/)에서 만든 PNG 단면 스트립은 [스프라이트 에셋](src/assets/strollers/)에 있습니다. [스프라이트 렌더러](src/engine/strollerSprites.ts)는 개모차 차체와 탑승 캐릭터를 합성하고, 주행에 쓰이는 32방향의 프레임을 미리 렌더링해 재사용합니다. 같은 기법을 트램, 공사 차량, 이동 장애물에도 적용했습니다.
 
-## 시작하기
+## 로컬에서 실행
 
-### 요구 사항
-
-- Node.js 18 이상
-
-### 설치 및 실행
+배포 워크플로와 동일한 Node.js 24 환경에서 실행할 수 있습니다.
 
 ```bash
-# 의존성 설치
-npm install
-
-# 개발 서버 실행
+npm ci
 npm run dev
 ```
 
-### 스크립트
+콘솔에 표시되는 로컬 주소를 브라우저에서 엽니다.
 
-| 명령어                 | 설명                                                 |
-| ---------------------- | ---------------------------------------------------- |
-| `npm run dev`          | Vite 개발 서버 실행                                  |
-| `npm run build`        | TypeScript 타입 검사 후 프로덕션 번들 빌드 (`dist/`) |
-| `npm run preview`      | 빌드된 프로덕션 번들 로컬 미리보기                   |
-| `npm run typecheck`    | TypeScript 타입 검사 (`tsc -b --noEmit`)             |
-| `npm run lint`         | ESLint 정적 분석 실행                                |
-| `npm run lint:fix`     | ESLint 자동 수정 실행                                |
-| `npm run format`       | Prettier 코드 포맷팅 적용                            |
-| `npm run format:check` | Prettier 포맷팅 검사                                 |
+| 명령어                                    | 역할                                   |
+| ----------------------------------------- | -------------------------------------- |
+| `npm run build`                           | TypeScript 타입 검사 후 `dist/`에 빌드 |
+| `npm run preview`                         | 빌드 결과를 로컬에서 미리보기          |
+| `npm run typecheck`                       | TypeScript 타입 검사                   |
+| `npm run lint` / `npm run lint:fix`       | ESLint 검사 및 자동 수정               |
+| `npm run format:check` / `npm run format` | Prettier 검사 및 적용                  |
 
-## GitHub Pages 배포
+## 프로젝트 구조
 
-저장소의 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 설정합니다. `main` 브랜치에 푸시하거나 Actions에서 **Deploy to GitHub Pages**를 수동 실행하면 빌드 결과가 배포됩니다. 배포 주소는 https://bearholmes.github.io/paw-rally/ 입니다. 저장소 이름이나 도메인을 변경하면 `index.html`의 Open Graph 이미지 주소도 수정하세요.
+**React 19 · TypeScript · Vite 6 · Canvas 2D · Web Audio API**
+
+| 경로                               | 역할                                                           |
+| ---------------------------------- | -------------------------------------------------------------- |
+| [src/engine/](src/engine/)         | 게임 루프, 물리, 코스와 미니맵 렌더링, 오디오                  |
+| [src/components/](src/components/) | 엔진이 제공하는 상태를 표시하는 참가자 입력, 경기 화면, 순위표 |
+| [src/assets/](src/assets/)         | 인트로 이미지와 스프라이트 PNG                                 |
+| [scripts/](scripts/)               | 스프라이트 단면 스트립 생성                                    |
