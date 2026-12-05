@@ -1183,6 +1183,8 @@ function obstacleHorizontalRange(item: Obstacle): number {
   return length + travel + 28;
 }
 
+const ROAMER_CHARGE_SPEED_MULTIPLIER = 2.4;
+
 function stepRoamers(
   roamers: RoamingHazard[],
   activeRacers: Racer[],
@@ -1229,10 +1231,10 @@ function stepRoamers(
     }
 
     if (target) {
-      // 돌격 시 일반 속도(baseSpeed)의 정확히 2배 속도로 달려든다!
+      // 돌격 시 일반 속도(baseSpeed)의 2.4배 속도로 달려든다!
       roamer.charging = true;
       roamer.decisionTimer = 0.25;
-      const chargeSpeed = roamer.baseSpeed * 2;
+      const chargeSpeed = roamer.baseSpeed * ROAMER_CHARGE_SPEED_MULTIPLIER;
       const dist = Math.hypot(target.x - roamer.x, target.y - roamer.y);
       const leadTime = clamp(dist / (chargeSpeed + Math.max(0, target.vy * 0.5)), 0.02, 0.24);
       const aimX = target.x + target.vx * leadTime;
@@ -1278,7 +1280,9 @@ function stepRoamers(
     }
 
     // 목표 속도 상한 유지 (경계 복원·반사 중에도 평상시/돌격 속도 초과 방지)
-    const maxTargetSpeed = roamer.charging ? roamer.baseSpeed * 2 : roamer.baseSpeed * 1.1;
+    const maxTargetSpeed = roamer.charging
+      ? roamer.baseSpeed * ROAMER_CHARGE_SPEED_MULTIPLIER
+      : roamer.baseSpeed * 1.1;
     const targetSpeed = Math.hypot(roamer.targetVx, roamer.targetVy);
     if (targetSpeed > maxTargetSpeed) {
       const scale = maxTargetSpeed / targetSpeed;
@@ -1314,7 +1318,7 @@ function stepRoamers(
       roamer.targetVy *= scale;
     }
 
-    const maxActualSpeed = roamer.baseSpeed * 2;
+    const maxActualSpeed = roamer.baseSpeed * ROAMER_CHARGE_SPEED_MULTIPLIER;
     const actualSpeed = Math.hypot(roamer.vx, roamer.vy);
     if (actualSpeed > maxActualSpeed) {
       const scale = maxActualSpeed / actualSpeed;
@@ -1447,7 +1451,7 @@ export function stepRace(
           roamer.charging = false;
           roamer.aggroCooldown = 1.8;
           roamer.decisionTimer = 0.4;
-          if (hit > 35 && time - racer.impact > 0.07) {
+          if (hit > 10 && time - racer.impact > 0.07) {
             racer.impact = time;
             onImpact(racer, roamer, Math.max(hit, 125));
           }

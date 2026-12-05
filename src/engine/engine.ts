@@ -103,6 +103,9 @@ export class PawRallyEngine {
   private lastUiSync = 0;
   private needsPaint = true;
   private lastClick = -5;
+  private lastGoraniCry = -5;
+  private lastKickraniHorn = -5;
+  private lastDuckImpact = -5;
   private lastAlert = -5;
   private lastBump = -5;
   private lastTramBell = -5;
@@ -203,6 +206,9 @@ export class PawRallyEngine {
     this.race.state = 'countdown';
     this.race.countdownLeft = 2.7;
     this.lastClick = -5;
+    this.lastGoraniCry = -5;
+    this.lastKickraniHorn = -5;
+    this.lastDuckImpact = -5;
     this.lastAlert = -5;
     this.lastBump = -5;
     this.lastTramBell = -5;
@@ -488,6 +494,33 @@ export class PawRallyEngine {
   }
 
   private handleImpact = (racer: Racer, obstacle: ImpactSource, strength: number): void => {
+    if (obstacle.type === 'gorani') {
+      if (this.isPointVisible(racer.x, racer.y, 44) && this.race.time - this.lastGoraniCry > 0.34) {
+        this.lastGoraniCry = this.race.time;
+        this.sound.playImpact(obstacle, zoneAt(racer.y), strength, this.panForX(racer.x));
+      }
+      return;
+    }
+    if (obstacle.type === 'kickrani') {
+      if (
+        this.isPointVisible(racer.x, racer.y, 44) &&
+        this.race.time - this.lastKickraniHorn > 0.32
+      ) {
+        this.lastKickraniHorn = this.race.time;
+        this.sound.playImpact(obstacle, zoneAt(racer.y), strength, this.panForX(racer.x));
+      }
+      return;
+    }
+    if (obstacle.type === 'duckCrosswalk') {
+      if (
+        this.isPointVisible(racer.x, racer.y, 44) &&
+        this.race.time - this.lastDuckImpact > 0.28
+      ) {
+        this.lastDuckImpact = this.race.time;
+        this.sound.playImpact(obstacle, zoneAt(racer.y), strength, this.panForX(racer.x));
+      }
+      return;
+    }
     if (this.isPointVisible(racer.x, racer.y) && this.race.time - this.lastClick > 0.075) {
       this.lastClick = this.race.time;
       this.sound.playImpact(obstacle, zoneAt(racer.y), strength, this.panForX(racer.x));
@@ -527,7 +560,8 @@ export class PawRallyEngine {
         this.race.state = 'finished';
         this.race.time = Math.max(this.race.time, (lastArrival?.time ?? this.race.time) + 0.56);
         this.showPodium = true;
-        this.sound.stopBgm(0.4);
+        this.sound.stopBgm(0.12);
+        this.sound.playFinishFanfare();
         this.emitSnapshot();
         break;
       }

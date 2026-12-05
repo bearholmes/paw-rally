@@ -134,6 +134,7 @@ export class SoundController {
   private whiteBuffer: AudioBuffer | null = null;
   private pinkBuffer: AudioBuffer | null = null;
   private brownBuffer: AudioBuffer | null = null;
+  private vocalDriveCurve: Float32Array<ArrayBuffer> | null = null;
 
   // 연속 지형 주행 환경음 노드
   private rumbleSource: AudioBufferSourceNode | null = null;
@@ -586,27 +587,31 @@ export class SoundController {
         break;
       }
       case 'gorani': {
-        // 야생 고라니 몸통 충돌 '퍽!' + 짧은 놀란 짖음 '켁!'
-        this.playPitchBody(ctx, out, 150 * jitter(), 58, 'triangle', now, 0.14, 0.34 * intensity);
-        this.playGoraniBark(ctx, out, now + 0.01, 0.26 * intensity, 1.1);
+        // 야생 고라니 몸통 충돌 '퍽!' + 특유의 우렁찬 고라니 비명 울음소리 '끄아아아악!!'
+        this.playPitchBody(ctx, out, 145 * jitter(), 52, 'triangle', now, 0.13, 0.32 * intensity);
+        this.playGoraniCry(ctx, out, now + 0.012, 0.44 * clamp(intensity + 0.25, 0.65, 1.0));
         break;
       }
       case 'kickrani': {
-        // 무법 킥라니 충돌: 철제 프레임 '쨍!' + 급정거 타이어 스키드 '끼익!'
-        this.playMetallicClang(ctx, out, now, 0.25 * intensity, 1.55);
-        this.playTireSkid(ctx, out, now + 0.01, 0.22, 0.2 * intensity);
+        // 무법 킥라니 충돌: 철제 '쨍!' + 확실한 크락션 '빵-빠아앙!' + 짧은 스키드
+        const hornVol = 0.28 * clamp(intensity + 0.25, 0.65, 1.0);
+        this.playMetallicClang(ctx, out, now, 0.2 * intensity, 1.55);
+        this.playKickraniKlaxon(ctx, out, now + 0.01, hornVol, 'impact');
+        this.playTireSkid(ctx, out, now + 0.02, 0.16, 0.14 * intensity);
         break;
       }
       case 'duckCrosswalk': {
-        // 오리떼 부딪힘: 푸드덕 + 꽥꽥!
-        this.playDuckQuackInternal(ctx, out, now, 0.28 * intensity, true);
-        this.playDuckQuackInternal(ctx, out, now + 0.09, 0.22 * intensity, false);
-        this.playNoiseBurst(ctx, out, this.pinkBuffer, now, 0.16, {
+        // 오리떼 부딪힘: 확실한 '꽥! 꽥!' 더블 울음 + 아기오리 꽥 + 푸드덕
+        const duckVol = 0.42 * clamp(intensity + 0.22, 0.65, 1.0);
+        this.playDuckQuackInternal(ctx, out, now, duckVol, true);
+        this.playDuckQuackInternal(ctx, out, now + 0.165, duckVol * 0.92, true);
+        this.playDuckQuackInternal(ctx, out, now + 0.29, duckVol * 0.62, false);
+        this.playNoiseBurst(ctx, out, this.pinkBuffer, now, 0.18, {
           filterType: 'bandpass',
-          freqStart: 900,
+          freqStart: 950,
           freqEnd: 420,
           q: 1.5,
-          volume: 0.15 * intensity,
+          volume: 0.16 * intensity,
         });
         break;
       }
@@ -631,8 +636,8 @@ export class SoundController {
         volume: 0.18,
       });
     } else {
-      // 킥라니 돌진: 전동킥보드 따르릉 벨 '띠링!' + 전기모터 급가속 '위이잉-'
-      this.playScooterBell(ctx, out, now, 0.2);
+      // 킥라니 돌진: 얄미운 2연타 크락션 '빵-빵!' + 전기모터 급가속 '위이잉-'
+      this.playKickraniKlaxon(ctx, out, now, 0.24, 'double');
       const motor = ctx.createOscillator();
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
@@ -644,7 +649,7 @@ export class SoundController {
       filter.frequency.exponentialRampToValueAtTime(2600, now + 0.34);
       filter.Q.value = 3.2;
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.11, now + 0.05);
+      gain.gain.linearRampToValueAtTime(0.09, now + 0.05);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
       motor.connect(filter);
       filter.connect(gain);
@@ -703,8 +708,16 @@ export class SoundController {
   playDuckQuack(pan = 0, isMom = true): void {
     const ctx = this.readyContext();
     if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
     const out = this.createPanOutput(ctx, this.sfxGain, pan);
-    this.playDuckQuackInternal(ctx, out, ctx.currentTime, isMom ? 0.19 : 0.13, isMom);
+    if (isMom) {
+      this.playDuckQuackInternal(ctx, out, now, 0.28, true);
+      if (Math.random() < 0.65) {
+        this.playDuckQuackInternal(ctx, out, now + 0.155, 0.24, true);
+      }
+    } else {
+      this.playDuckQuackInternal(ctx, out, now, 0.2, false);
+    }
   }
 
   /** 공사장 과속방지턱 통과 덜컹 바운스 */
@@ -753,37 +766,88 @@ export class SoundController {
     });
   }
 
-  /** 결승선 통과 (1위: 브라스 팡파르 + 크래시 + 관중 환호, 후속: 포토피니시 차임) */
+  /** 결승선 통과 (1위: 체커기 통과 브라스 히트 + 차임, 후속: 포토피니시 차임) */
   playArrival(position: number): void {
     const ctx = this.readyContext();
     if (!ctx || !this.sfxGain) return;
     const now = ctx.currentTime;
 
     if (position === 1) {
-      // 승리 팡파르 아르페지오 (D5 - F#5 - A5 - D6 화음!)
-      const notes: readonly [number, number, number][] = [
-        [587.33, 0.0, 0.22],
-        [739.99, 0.085, 0.24],
-        [880.0, 0.17, 0.28],
-        [1174.66, 0.26, 0.72],
-      ];
-      for (const [freq, delay, dur] of notes) {
-        this.playBrassNote(ctx, this.sfxGain, freq, now + delay, dur, 0.16);
-      }
-      // 웅장한 마무리 화음(D major)
-      this.playBrassNote(ctx, this.sfxGain, 587.33, now + 0.26, 0.72, 0.11);
-      this.playBrassNote(ctx, this.sfxGain, 739.99, now + 0.26, 0.72, 0.1);
-      this.playBrassNote(ctx, this.sfxGain, 880.0, now + 0.26, 0.72, 0.1);
-
-      // 심벌 크래시 + 관중 함성!
-      this.triggerCrash(ctx, this.sfxGain, now + 0.25, 0.24, 1.1);
-      this.playCrowdCheer(ctx, this.sfxGain, now + 0.08, 1.35, 0.22);
+      // 1위 결승선 통과: 경쾌한 상승 브라스 히트 + 심벌 스파클
+      this.playBrassNote(ctx, this.sfxGain, 587.33, now, 0.16, 0.14);
+      this.playBrassNote(ctx, this.sfxGain, 880.0, now + 0.08, 0.24, 0.15);
+      this.playBrassNote(ctx, this.sfxGain, 1174.66, now + 0.16, 0.36, 0.16);
+      this.triggerCrash(ctx, this.sfxGain, now + 0.15, 0.18, 0.55);
     } else {
       // 후속 완주 포토피니시 맑은 2음 차임
       const base = position === 2 ? 659.25 : position === 3 ? 587.33 : 523.25;
       this.playToneVoice(ctx, this.sfxGain, base, 'triangle', now, 0.12, 0.13);
       this.playToneVoice(ctx, this.sfxGain, base * 1.25, 'sine', now + 0.05, 0.16, 0.1);
     }
+  }
+
+  /** 레이스 종료 시상식 빵빠레 (정통 브라스 팡파르 + 폭죽 + 벨 스파클 + 관중 환호) */
+  playFinishFanfare(): void {
+    const ctx = this.readyContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+
+    // 1. 시작 폭죽 캐논 '팡!' + 스네어 플램
+    this.playConfettiPop(ctx, this.sfxGain, now, 0.28);
+    this.triggerSnare(ctx, this.sfxGain, now, 0.24);
+    this.triggerSnare(ctx, this.sfxGain, now + 0.13, 0.2);
+    this.triggerSnare(ctx, this.sfxGain, now + 0.26, 0.22);
+
+    // 2. 정통 빵빠레 브라스 멜로디: '빠-빠-빠- 빠-빠- 빠아아아앙!!' (D Major)
+    const leadPhrase: readonly [number, number, number, number][] = [
+      [587.33, 0.0, 0.11, 0.18], // D5
+      [587.33, 0.13, 0.11, 0.18], // D5
+      [587.33, 0.26, 0.11, 0.19], // D5
+      [739.99, 0.39, 0.16, 0.2], // F#5
+      [880.0, 0.57, 0.18, 0.21], // A5
+      [1174.66, 0.77, 1.25, 0.22], // D6 그랜드 피날레!
+    ];
+    for (const [freq, delay, dur, vol] of leadPhrase) {
+      this.playBrassNote(ctx, this.sfxGain, freq, now + delay, dur, vol);
+    }
+
+    // 풍성한 호른·트롬본 내성부 화음
+    const harmonyPhrase: readonly [number, number, number, number][] = [
+      [440.0, 0.0, 0.11, 0.11], // A4
+      [440.0, 0.13, 0.11, 0.11], // A4
+      [440.0, 0.26, 0.11, 0.12], // A4
+      [587.33, 0.39, 0.16, 0.13], // D5
+      [739.99, 0.57, 0.18, 0.14], // F#5
+      // 피날레 D Major 풀 오케스트라 화음 (D4 + A4 + D5 + F#5 + A5)
+      [293.66, 0.77, 1.28, 0.15],
+      [440.0, 0.77, 1.26, 0.13],
+      [587.33, 0.77, 1.25, 0.14],
+      [739.99, 0.77, 1.25, 0.13],
+      [880.0, 0.77, 1.25, 0.14],
+    ];
+    for (const [freq, delay, dur, vol] of harmonyPhrase) {
+      this.playBrassNote(ctx, this.sfxGain, freq, now + delay, dur, vol);
+    }
+
+    // 3. 피날레 박자: 팀파니 둥! + 크래시 심벌 폭발 + 2차 폭죽 '팡!'
+    this.triggerKick(ctx, this.sfxGain, now + 0.77, 0.42, 118, 42);
+    this.triggerCrash(ctx, this.sfxGain, now + 0.77, 0.3, 1.35);
+    this.playConfettiPop(ctx, this.sfxGain, now + 0.78, 0.26);
+
+    // 4. 반짝이는 축하 벨 아르페지오 (D6 - F#6 - A6 - D7)
+    const bells: readonly [number, number][] = [
+      [1174.66, 0.82],
+      [1479.98, 0.91],
+      [1760.0, 1.0],
+      [2349.32, 1.1],
+    ];
+    for (const [freq, delay] of bells) {
+      this.playToneVoice(ctx, this.sfxGain, freq, 'sine', now + delay, 0.55, 0.085);
+      this.playToneVoice(ctx, this.sfxGain, freq * 2, 'sine', now + delay, 0.24, 0.025);
+    }
+
+    // 5. 경기장 관중 함성 & 환호!
+    this.playCrowdCheer(ctx, this.sfxGain, now + 0.15, 2.05, 0.26);
   }
 
   dispose(): void {
@@ -800,6 +864,7 @@ export class SoundController {
     this.whiteBuffer = null;
     this.pinkBuffer = null;
     this.brownBuffer = null;
+    this.vocalDriveCurve = null;
     this.bgmPlaying = false;
     this.bgmPaused = false;
   }
@@ -901,6 +966,16 @@ export class SoundController {
     this.whiteBuffer = white;
     this.pinkBuffer = pink;
     this.brownBuffer = brown;
+
+    // 고라니 성대 왜곡용 비대칭 클리핑 커브 (생물학적 쉰 비명 배음 생성)
+    const curveLen = 256;
+    const curve = new Float32Array(new ArrayBuffer(curveLen * 4));
+    for (let i = 0; i < curveLen; i++) {
+      const x = (i * 2) / (curveLen - 1) - 1;
+      const drive = x >= 0 ? 4.2 : 3.2;
+      curve[i] = Math.tanh(x * drive);
+    }
+    this.vocalDriveCurve = curve;
   }
 
   private ensureAmbienceNodes(): void {
@@ -1503,6 +1578,139 @@ export class SoundController {
     }
   }
 
+  private playGoraniCry(ctx: AudioContext, dest: AudioNode, when: number, volume: number): void {
+    // 35% 확률로 놀란 2단 비명('깩-! 끄아아악!!'), 65% 확률로 우렁찬 단발 비명('끄아아아악!!')
+    if (Math.random() < 0.35) {
+      this.playGoraniVocalBurst(ctx, dest, when, 0.12, volume * 0.78, 1.12);
+      this.playGoraniVocalBurst(ctx, dest, when + 0.155, 0.44, volume, 0.98 * jitter(0.06));
+    } else {
+      this.playGoraniVocalBurst(ctx, dest, when, 0.54, volume, jitter(0.07));
+    }
+  }
+
+  private playGoraniVocalBurst(
+    ctx: AudioContext,
+    dest: AudioNode,
+    when: number,
+    duration: number,
+    volume: number,
+    pitchMul: number,
+  ): void {
+    // 1. 이중 성대 오실레이터 + 거친 성대 떨림(FM 그로울)
+    const vocal1 = ctx.createOscillator();
+    const vocal2 = ctx.createOscillator();
+    vocal1.type = 'sawtooth';
+    vocal2.type = 'sawtooth';
+
+    const startF = 275 * pitchMul;
+    const attackF = 615 * pitchMul;
+    const peakF = 655 * pitchMul;
+    const holdF = 515 * pitchMul;
+    const endF = 215 * pitchMul;
+
+    const tAttack = when + Math.min(0.048, duration * 0.14);
+    const tPeak = when + duration * 0.32;
+    const tHold = when + duration * 0.66;
+    const tEnd = when + duration;
+
+    for (const [osc, detune] of [
+      [vocal1, 1.0],
+      [vocal2, 1.012],
+    ] as const) {
+      osc.frequency.setValueAtTime(startF * detune, when);
+      osc.frequency.exponentialRampToValueAtTime(attackF * detune, tAttack);
+      osc.frequency.exponentialRampToValueAtTime(peakF * detune, tPeak);
+      osc.frequency.exponentialRampToValueAtTime(holdF * detune, tHold);
+      osc.frequency.exponentialRampToValueAtTime(endF * detune, tEnd);
+    }
+
+    // 34~42Hz 거친 성대 진동(글로탈 긁힘 질감)
+    const raspLfo = ctx.createOscillator();
+    const raspDepth = ctx.createGain();
+    raspLfo.type = 'triangle';
+    raspLfo.frequency.setValueAtTime(36 * jitter(0.1), when);
+    raspLfo.frequency.linearRampToValueAtTime(27, tEnd);
+    raspDepth.gain.setValueAtTime(48 * pitchMul, when);
+    raspDepth.gain.exponentialRampToValueAtTime(18 * pitchMul, tEnd);
+    raspLfo.connect(raspDepth);
+    raspDepth.connect(vocal1.frequency);
+    raspDepth.connect(vocal2.frequency);
+
+    // 2. 성대 혼합 + 비선형 왜곡(WaveShaper)으로 찢어지는 고라니 쇳소리 배음 생성
+    const sourceMix = ctx.createGain();
+    sourceMix.gain.value = 0.65;
+    vocal1.connect(sourceMix);
+    vocal2.connect(sourceMix);
+
+    let breathSrc: AudioBufferSourceNode | null = null;
+    if (this.pinkBuffer) {
+      breathSrc = ctx.createBufferSource();
+      breathSrc.buffer = this.pinkBuffer;
+      const breathGain = ctx.createGain();
+      breathGain.gain.setValueAtTime(0.45, when);
+      breathGain.gain.exponentialRampToValueAtTime(0.22, tEnd);
+      breathSrc.connect(breathGain);
+      breathGain.connect(sourceMix);
+    }
+
+    let vocalOut: AudioNode = sourceMix;
+    if (typeof ctx.createWaveShaper === 'function' && this.vocalDriveCurve) {
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = this.vocalDriveCurve;
+      shaper.oversample = '2x';
+      sourceMix.connect(shaper);
+      vocalOut = shaper;
+    }
+
+    // 3. 3중 병렬 포만트 필터('끄-아아아-애-엑!' 모음 공명 & 비강 쇳소리)
+    const masterEnv = ctx.createGain();
+    masterEnv.gain.setValueAtTime(0.001, when);
+    masterEnv.gain.linearRampToValueAtTime(volume, when + 0.018);
+    masterEnv.gain.setValueAtTime(volume * 0.94, tHold);
+    masterEnv.gain.exponentialRampToValueAtTime(0.001, tEnd);
+
+    const formants: readonly {
+      fStart: number;
+      fPeak: number;
+      fEnd: number;
+      q: number;
+      gain: number;
+    }[] = [
+      // F1: 입/목구멍 '아/애' 모음 공명
+      { fStart: 740, fPeak: 1040, fEnd: 620, q: 4.0, gain: 0.88 },
+      // F2: 고라니 시그니처 찢어지는 비강 쇳소리
+      { fStart: 1650, fPeak: 2280, fEnd: 1360, q: 5.0, gain: 1.0 },
+      // F3: 날카로운 고역 긁힘
+      { fStart: 3050, fPeak: 3550, fEnd: 2450, q: 3.6, gain: 0.38 },
+    ];
+
+    for (const f of formants) {
+      const bp = ctx.createBiquadFilter();
+      const fg = ctx.createGain();
+      bp.type = 'bandpass';
+      bp.Q.value = f.q;
+      bp.frequency.setValueAtTime(f.fStart * pitchMul, when);
+      bp.frequency.exponentialRampToValueAtTime(f.fPeak * pitchMul, tPeak);
+      bp.frequency.exponentialRampToValueAtTime(f.fEnd * pitchMul, tEnd);
+      fg.gain.value = f.gain;
+      vocalOut.connect(bp);
+      bp.connect(fg);
+      fg.connect(masterEnv);
+    }
+
+    masterEnv.connect(dest);
+
+    vocal1.start(when);
+    vocal2.start(when);
+    raspLfo.start(when);
+    breathSrc?.start(when, Math.random() * 1.0, duration + 0.03);
+
+    const stopAt = tEnd + 0.025;
+    vocal1.stop(stopAt);
+    vocal2.stop(stopAt);
+    raspLfo.stop(stopAt);
+  }
+
   private playGoraniBark(
     ctx: AudioContext,
     dest: AudioNode,
@@ -1543,14 +1751,90 @@ export class SoundController {
     });
   }
 
-  private playScooterBell(ctx: AudioContext, dest: AudioNode, when: number, volume: number): void {
-    // 공유 킥보드 따르릉 '띠-링!' 더블 벨
-    for (let ring = 0; ring < 2; ring++) {
-      const start = when + ring * 0.068;
-      const f1 = 2340 * jitter(0.02);
-      const f2 = f1 * 2.02;
-      this.playToneVoice(ctx, dest, f1, 'sine', start, 0.19, volume * 0.72);
-      this.playToneVoice(ctx, dest, f2, 'sine', start, 0.11, volume * 0.34);
+  private playKickraniKlaxon(
+    ctx: AudioContext,
+    dest: AudioNode,
+    when: number,
+    volume: number,
+    mode: 'double' | 'impact',
+  ): void {
+    // 도심 스쿠터/소형차 특유의 날카로운 듀얼톤 크락션('빵-빵!' / '빵! 빠아앙-!')
+    const pitchShift = jitter(0.03);
+    const freqs: readonly [number, number] = [415.3 * pitchShift, 523.25 * pitchShift];
+    const bursts: readonly [number, number][] =
+      mode === 'impact'
+        ? Math.random() < 0.5
+          ? [
+              [0, 0.11],
+              [0.145, 0.28],
+            ]
+          : [[0, 0.34]]
+        : [
+            [0, 0.095],
+            [0.135, 0.125],
+          ];
+
+    for (const [offset, dur] of bursts) {
+      this.playKlaxonBurst(ctx, dest, when + offset, dur, freqs, volume);
+    }
+  }
+
+  private playKlaxonBurst(
+    ctx: AudioContext,
+    dest: AudioNode,
+    when: number,
+    duration: number,
+    freqs: readonly [number, number],
+    volume: number,
+  ): void {
+    const mix = ctx.createGain();
+    mix.gain.value = 0.55;
+
+    const oscs: OscillatorNode[] = [];
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = i === 0 ? 'sawtooth' : 'square';
+      // 혼 압력이 차오르는 극초반 미세 피치 상승
+      osc.frequency.setValueAtTime(freqs[i] * 0.985, when);
+      osc.frequency.exponentialRampToValueAtTime(freqs[i], when + 0.018);
+      osc.connect(mix);
+      oscs.push(osc);
+    }
+
+    // 얇은 금속 진동판 배음을 살리는 약한 클리핑 + 크락션 공명 필터
+    let stage: AudioNode = mix;
+    if (typeof ctx.createWaveShaper === 'function' && this.vocalDriveCurve) {
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = this.vocalDriveCurve;
+      mix.connect(shaper);
+      stage = shaper;
+    }
+
+    const bodyBand = ctx.createBiquadFilter();
+    bodyBand.type = 'bandpass';
+    bodyBand.frequency.setValueAtTime(1250, when);
+    bodyBand.Q.value = 1.25;
+
+    const nasalPeak = ctx.createBiquadFilter();
+    nasalPeak.type = 'peaking';
+    nasalPeak.frequency.setValueAtTime(2150, when);
+    nasalPeak.Q.value = 2.6;
+    nasalPeak.gain.value = 5.5;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, when);
+    env.gain.linearRampToValueAtTime(volume, when + 0.01);
+    env.gain.setValueAtTime(volume * 0.92, when + Math.max(0.02, duration - 0.03));
+    env.gain.exponentialRampToValueAtTime(0.001, when + duration);
+
+    stage.connect(bodyBand);
+    bodyBand.connect(nasalPeak);
+    nasalPeak.connect(env);
+    env.connect(dest);
+
+    for (const osc of oscs) {
+      osc.start(when);
+      osc.stop(when + duration + 0.02);
     }
   }
 
@@ -1585,31 +1869,78 @@ export class SoundController {
     volume: number,
     isMom: boolean,
   ): void {
+    // 진짜 오리 부리 비음('꽥!') 합성: 성대 펄스 + 까끌한 FM 떨림 + 이중 포만트 스윕('왜-액!')
+    const dur = isMom ? 0.155 : 0.105;
+    const pitchMul = jitter(0.06);
+    const base = (isMom ? 205 : 440) * pitchMul;
+    const tMid = when + dur * 0.36;
+    const tEnd = when + dur;
+
     const osc = ctx.createOscillator();
-    const formant = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    const dur = isMom ? 0.14 : 0.095;
-    const base = isMom ? 265 * jitter(0.06) : 560 * jitter(0.08);
-
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(base * 1.18, when);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.82, when + dur);
+    osc.frequency.setValueAtTime(base * 1.16, when);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.24, when + dur * 0.22);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.74, tEnd);
 
-    formant.type = 'bandpass';
-    formant.Q.value = isMom ? 4.4 : 3.2;
-    formant.frequency.setValueAtTime(isMom ? 920 : 1850, when);
-    formant.frequency.exponentialRampToValueAtTime(isMom ? 1680 : 2750, when + dur * 0.42);
-    formant.frequency.exponentialRampToValueAtTime(isMom ? 780 : 1550, when + dur);
+    // 오리 목구멍 특유의 까끌까끌한 비음 진동(48Hz FM)
+    const rattleLfo = ctx.createOscillator();
+    const rattleDepth = ctx.createGain();
+    rattleLfo.type = 'triangle';
+    rattleLfo.frequency.setValueAtTime(isMom ? 48 : 64, when);
+    rattleDepth.gain.setValueAtTime(isMom ? 26 : 32, when);
+    rattleLfo.connect(rattleDepth);
+    rattleDepth.connect(osc.frequency);
 
-    gain.gain.setValueAtTime(0.001, when);
-    gain.gain.linearRampToValueAtTime(volume, when + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
+    let sourceOut: AudioNode = osc;
+    if (typeof ctx.createWaveShaper === 'function' && this.vocalDriveCurve) {
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = this.vocalDriveCurve;
+      osc.connect(shaper);
+      sourceOut = shaper;
+    }
 
-    osc.connect(formant);
-    formant.connect(gain);
-    gain.connect(dest);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, when);
+    env.gain.linearRampToValueAtTime(volume, when + 0.01);
+    env.gain.setValueAtTime(volume * 0.88, when + dur * 0.62);
+    env.gain.exponentialRampToValueAtTime(0.001, tEnd);
+
+    // 이중 포만트: 부리가 열렸다 닫히는 '왜-액' 공명 + 코맹맹이 배음
+    const formants: readonly {
+      fStart: number;
+      fPeak: number;
+      fEnd: number;
+      q: number;
+      gain: number;
+    }[] = isMom
+      ? [
+          { fStart: 690, fPeak: 1220, fEnd: 620, q: 4.2, gain: 0.92 },
+          { fStart: 1480, fPeak: 2350, fEnd: 1280, q: 5.0, gain: 0.98 },
+        ]
+      : [
+          { fStart: 1450, fPeak: 2300, fEnd: 1320, q: 3.8, gain: 0.85 },
+          { fStart: 2650, fPeak: 3550, fEnd: 2350, q: 4.5, gain: 0.78 },
+        ];
+
+    for (const f of formants) {
+      const bp = ctx.createBiquadFilter();
+      const fg = ctx.createGain();
+      bp.type = 'bandpass';
+      bp.Q.value = f.q;
+      bp.frequency.setValueAtTime(f.fStart * pitchMul, when);
+      bp.frequency.exponentialRampToValueAtTime(f.fPeak * pitchMul, tMid);
+      bp.frequency.exponentialRampToValueAtTime(f.fEnd * pitchMul, tEnd);
+      fg.gain.value = f.gain;
+      sourceOut.connect(bp);
+      bp.connect(fg);
+      fg.connect(env);
+    }
+
+    env.connect(dest);
     osc.start(when);
-    osc.stop(when + dur + 0.02);
+    rattleLfo.start(when);
+    osc.stop(tEnd + 0.02);
+    rattleLfo.stop(tEnd + 0.02);
   }
 
   private playBrassNote(
@@ -1648,6 +1979,25 @@ export class SoundController {
     osc2.start(when);
     osc1.stop(when + length + 0.025);
     osc2.stop(when + length + 0.025);
+  }
+
+  private playConfettiPop(ctx: AudioContext, dest: AudioNode, when: number, volume: number): void {
+    // 폭죽 캐논 '팡!' + 반짝이는 종이가루 흩날림
+    this.playPitchBody(ctx, dest, 185, 48, 'sine', when, 0.11, volume * 0.95);
+    this.playNoiseBurst(ctx, dest, this.whiteBuffer, when, 0.075, {
+      filterType: 'bandpass',
+      freqStart: 2200,
+      freqEnd: 780,
+      q: 1.2,
+      volume: volume * 0.75,
+    });
+    this.playNoiseBurst(ctx, dest, this.whiteBuffer, when + 0.035, 0.34, {
+      filterType: 'highpass',
+      freqStart: 4200,
+      freqEnd: 6500,
+      q: 0.7,
+      volume: volume * 0.28,
+    });
   }
 
   private playCrowdCheer(
