@@ -1462,24 +1462,6 @@ function drawFinish(ctx: CanvasRenderingContext2D): void {
   letter(ctx, 'FINISH', center, FINISH - 38, '#233a24', 14, 900);
 }
 
-function drawZone(ctx: CanvasRenderingContext2D, index: number): void {
-  const y = ZONES[index].at;
-  const [left, right] = trackEdges(y);
-  const center = (left + right) / 2;
-  line(
-    ctx,
-    [
-      [left + 16, y],
-      [right - 16, y],
-    ],
-    '#597f7380',
-    2,
-  );
-  box(ctx, center - 58, y - 9, 116, 23, 5, '#18332e88');
-  box(ctx, center - 58, y - 12, 116, 23, 5, '#2b544ce8');
-  letter(ctx, ZONES[index].name, center, y, '#f2f7e7', 13);
-}
-
 function drawPost(ctx: CanvasRenderingContext2D, item: PegObstacle, zone: number): void {
   const { x, y, radius, color } = item;
   ellipse(ctx, x + 5, y + 5, radius + 5, radius * 0.72, '#2843494a');
@@ -3168,11 +3150,6 @@ function getOrBakeTrackChunk(chunkIndex: number, chunkScale: number): HTMLCanvas
   drawIceRun(chunkCtx, bakeLow, bakeHigh);
   drawSplits(chunkCtx, bakeLow, bakeHigh);
 
-  for (let index = 1; index < ZONES.length; index++) {
-    if (ZONES[index].at > bakeLow - 30 && ZONES[index].at < bakeHigh + 30) {
-      drawZone(chunkCtx, index);
-    }
-  }
   if (bakeHigh >= FUNNEL_START && bakeLow <= FINISH + 245) {
     drawFinish(chunkCtx);
   }

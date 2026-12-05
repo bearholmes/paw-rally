@@ -1202,6 +1202,7 @@ function stepRoamers(
         roamer.chargeTargetId = null;
         roamer.charging = false;
         roamer.aggroCooldown = 1.6;
+        roamer.decisionTimer = 0;
       }
     } else if (roamer.aggroCooldown <= 0) {
       // 쿨타임이 끝났을 때만, 아직 한 번도 돌격하지 않은 반경 내 최근접 개모차 1대 탐색
@@ -1266,10 +1267,20 @@ function stepRoamers(
     const leashPad = roamer.charging ? 40 : 0;
     const minY = roamer.homeY - roamer.roamY - leashPad;
     const maxY = roamer.homeY + roamer.roamY + leashPad;
+    const minReturnVy = roamer.baseSpeed * 0.65;
     if (roamer.y < minY) {
-      roamer.targetVy = Math.abs(roamer.targetVy) + 55;
+      roamer.targetVy = Math.max(Math.abs(roamer.targetVy), minReturnVy);
     } else if (roamer.y > maxY) {
-      roamer.targetVy = -Math.abs(roamer.targetVy) - 55;
+      roamer.targetVy = -Math.max(Math.abs(roamer.targetVy), minReturnVy);
+    }
+
+    // 목표 속도 상한 유지 (경계 복원·반사 중에도 평상시/돌격 속도 초과 방지)
+    const maxTargetSpeed = roamer.charging ? roamer.baseSpeed * 2 : roamer.baseSpeed * 1.1;
+    const targetSpeed = Math.hypot(roamer.targetVx, roamer.targetVy);
+    if (targetSpeed > maxTargetSpeed) {
+      const scale = maxTargetSpeed / targetSpeed;
+      roamer.targetVx *= scale;
+      roamer.targetVy *= scale;
     }
 
     const accel = roamer.charging ? (isGorani ? 0.24 : 0.27) : isGorani ? 0.09 : 0.11;
@@ -1279,17 +1290,33 @@ function stepRoamers(
     roamer.x += roamer.vx * STEP;
     roamer.y = clamp(roamer.y + roamer.vy * STEP, minY - 24, maxY + 24);
 
-    // 트랙 좌우 경계 반사
+    // 트랙 좌우 경계 반사 (최소 반사 속도만 보장해 누적 가속 방지)
     const [leftEdge, rightEdge] = trackEdges(roamer.y);
     const pad = roamer.radius + 9;
+    const minBounceVx = roamer.baseSpeed * 0.55;
     if (roamer.x < leftEdge + pad) {
       roamer.x = leftEdge + pad;
-      roamer.vx = Math.abs(roamer.vx) * 0.85 + 55;
-      roamer.targetVx = Math.abs(roamer.targetVx) + 55;
+      roamer.vx = Math.min(maxTargetSpeed, Math.max(Math.abs(roamer.vx) * 0.85, minBounceVx));
+      roamer.targetVx = Math.min(maxTargetSpeed, Math.max(Math.abs(roamer.targetVx), minBounceVx));
     } else if (roamer.x > rightEdge - pad) {
       roamer.x = rightEdge - pad;
-      roamer.vx = -Math.abs(roamer.vx) * 0.85 - 55;
-      roamer.targetVx = -Math.abs(roamer.targetVx) - 55;
+      roamer.vx = -Math.min(maxTargetSpeed, Math.max(Math.abs(roamer.vx) * 0.85, minBounceVx));
+      roamer.targetVx = -Math.min(maxTargetSpeed, Math.max(Math.abs(roamer.targetVx), minBounceVx));
+    }
+
+    const postBounceTargetSpeed = Math.hypot(roamer.targetVx, roamer.targetVy);
+    if (postBounceTargetSpeed > maxTargetSpeed) {
+      const scale = maxTargetSpeed / postBounceTargetSpeed;
+      roamer.targetVx *= scale;
+      roamer.targetVy *= scale;
+    }
+
+    const maxActualSpeed = roamer.baseSpeed * 2;
+    const actualSpeed = Math.hypot(roamer.vx, roamer.vy);
+    if (actualSpeed > maxActualSpeed) {
+      const scale = maxActualSpeed / actualSpeed;
+      roamer.vx *= scale;
+      roamer.vy *= scale;
     }
 
     const moveSpeed = Math.hypot(roamer.vx, roamer.vy);
@@ -1404,6 +1431,8 @@ export function stepRace(race: RaceState, onImpact: ImpactCallback = () => {}): 
           const len = Math.hypot(dx, dy) || 1;
           roamer.vx = (dx / len) * roamer.baseSpeed * 1.1;
           roamer.vy = (dy / len) * roamer.baseSpeed * 0.85;
+          roamer.targetVx = roamer.vx;
+          roamer.targetVy = roamer.vy;
           roamer.chargedTargets.add(racer.id);
           roamer.chargeTargetId = null;
           roamer.chargeTimer = 0;

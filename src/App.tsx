@@ -160,7 +160,7 @@ export function App() {
     const { rankings } = engine.getSnapshot();
     if (!rankings.length) return;
     const lines = [
-      'PAW RALLY 추첨 결과',
+      '순위 결과',
       ...rankings.map(entry => `${entry.position ?? '-'}위 ${entry.name} (${entry.metaText})`),
     ];
     const text = lines.join('\n');
