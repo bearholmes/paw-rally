@@ -516,9 +516,14 @@ textarea[aria-invalid='true'] {
   touch-action: none;
 }
 
-.minimap.interactive:hover {
+.minimap.interactive:hover,
+.minimap.interactive:active {
   border-color: var(--accent-lime);
   box-shadow: 0 4px 14px #0b1b1870;
+}
+
+.minimap.interactive:active {
+  cursor: grabbing;
 }
 
 #minimap {

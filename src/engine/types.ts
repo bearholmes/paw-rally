@@ -225,7 +225,9 @@ export type ImpactSource = Obstacle | RoamingHazard;
 
 export type RaceEvent =
   | { type: 'roamerCharge'; kind: RoamerKind; x: number; y: number }
-  | { type: 'speedBump'; x: number; y: number };
+  | { type: 'speedBump'; x: number; y: number }
+  | { type: 'skiJump'; x: number; y: number; power: number }
+  | { type: 'gorgeDrop'; x: number; y: number };
 
 export type RaceEventCallback = (event: RaceEvent) => void;
 
@@ -251,6 +253,9 @@ export interface Racer {
   lift: number;
   liftSpeed: number;
   jumped: boolean;
+  gorgeJumped: boolean;
+  clearedGorge: boolean;
+  inGorge: boolean;
 }
 
 export interface RaceState {

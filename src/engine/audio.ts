@@ -739,6 +739,41 @@ export class SoundController {
     });
   }
 
+  /** 설산 경계 스키 점프대 도약 (목재 상판 구름 + 고공 산바람 우쉬) */
+  playSkiJump(power = 0.7, pan = 0): void {
+    const ctx = this.readyContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const p = clamp(power, 0.25, 1.0);
+    const out = this.createPanOutput(ctx, this.sfxGain, pan);
+
+    this.playPitchBody(ctx, out, 185 * jitter(0.04), 92, 'triangle', now, 0.085, 0.22 * p);
+    this.playNoiseBurst(ctx, out, this.pinkBuffer, now + 0.01, 0.2 + p * 0.08, {
+      filterType: 'bandpass',
+      freqStart: 640,
+      freqEnd: 1850 + p * 850,
+      q: 1.5,
+      volume: 0.14 + p * 0.08,
+    });
+  }
+
+  /** 스키 점프 비거리 부족으로 해빙 협곡 바닥에 추락 착지 */
+  playGorgeDrop(pan = 0): void {
+    const ctx = this.readyContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const out = this.createPanOutput(ctx, this.sfxGain, pan);
+
+    this.playPitchBody(ctx, out, 126 * jitter(0.05), 44, 'triangle', now, 0.15, 0.26);
+    this.playNoiseBurst(ctx, out, this.pinkBuffer, now + 0.01, 0.15, {
+      filterType: 'bandpass',
+      freqStart: 1380,
+      freqEnd: 520,
+      q: 1.3,
+      volume: 0.2,
+    });
+  }
+
   /** 선두 역전 순간의 짜릿한 스파크/스우쉬 */
   playOvertake(): void {
     const ctx = this.readyContext();

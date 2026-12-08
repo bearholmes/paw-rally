@@ -5,6 +5,7 @@ import {
   FINISH,
   ICE_RUN,
   ROUNDABOUT,
+  SNOW_GORGE,
   SPLITS,
   START,
   STEP,
@@ -13,6 +14,7 @@ import {
   clamp,
   duckCrosswalkState,
   fordDepth,
+  gorgeStreamDepth,
   iceEdges,
   makeRacers,
   makeRoamers,
@@ -108,6 +110,8 @@ export class PawRallyEngine {
   private lastDuckImpact = -5;
   private lastAlert = -5;
   private lastBump = -5;
+  private lastSkiJump = -5;
+  private lastGorgeDrop = -5;
   private lastTramBell = -5;
   private lastDuckQuack = -5;
   private lastOvertake = -5;
@@ -116,6 +120,7 @@ export class PawRallyEngine {
   private countdownDigit: string | null = null;
   private showPodium = false;
   private inspectY: number | null = null;
+  private holdingMinimap = false;
   private previewSeed = Math.floor(Math.random() * 0xffffffff);
   private unsubscribeSprites: (() => void) | null = null;
   private snapshot: RaceHudSnapshot;
@@ -154,6 +159,7 @@ export class PawRallyEngine {
       this.rafId = null;
     }
     this.lastTick = 0;
+    this.holdingMinimap = false;
     this.unsubscribeSprites?.();
     this.unsubscribeSprites = null;
     this.resizeObserver?.disconnect();
@@ -211,6 +217,8 @@ export class PawRallyEngine {
     this.lastDuckImpact = -5;
     this.lastAlert = -5;
     this.lastBump = -5;
+    this.lastSkiJump = -5;
+    this.lastGorgeDrop = -5;
     this.lastTramBell = -5;
     this.lastDuckQuack = -5;
     this.lastOvertake = -5;
@@ -218,6 +226,7 @@ export class PawRallyEngine {
     this.previousLeaderId = null;
     this.showPodium = false;
     this.inspectY = null;
+    this.holdingMinimap = false;
     this.countdownDigit = '3';
     this.sound.playCountdownTick(3);
     this.emitSnapshot();
@@ -230,6 +239,7 @@ export class PawRallyEngine {
     this.race.phase = 0;
     this.showPodium = false;
     this.inspectY = null;
+    this.holdingMinimap = false;
     this.countdownDigit = null;
     this.previousLeaderId = null;
     this.previewSeed = Math.floor(Math.random() * 0xffffffff);
@@ -264,18 +274,37 @@ export class PawRallyEngine {
     this.emitSnapshot();
   }
 
-  inspectAtMinimapY(localY: number): void {
-    if (this.race.state === 'running') return;
+  inspectAtMinimapY(localY: number, holding = false): void {
     const wasInspecting = this.inspectY !== null;
+    if (holding) {
+      this.holdingMinimap = true;
+    }
     const pad = 6;
     const usableHeight = Math.max(1, this.mapSize.height - pad * 2);
     const ratio = clamp((localY - pad) / usableHeight, 0, 1);
     this.inspectY = START + ratio * (FINISH - START);
+    if (this.race.state === 'running' && !wasInspecting) {
+      // 주행 중 미니맵을 처음 누른 순간 해당 구간을 즉시 비추고 이후 드래그는 부드럽게 추적한다.
+      this.moveCamera(0, true);
+    }
     if (this.showPodium || !wasInspecting) {
       this.showPodium = false;
       this.emitSnapshot();
     }
     this.requestPaint();
+  }
+
+  releaseMinimapInspect(): void {
+    if (!this.holdingMinimap && !(this.race.state === 'running' && this.inspectY !== null)) {
+      return;
+    }
+    this.holdingMinimap = false;
+    if (this.race.state === 'running' && this.inspectY !== null) {
+      this.inspectY = null;
+      this.moveCamera(0, true);
+      this.emitSnapshot();
+      this.requestPaint();
+    }
   }
 
   unlockSound(): void {
@@ -370,7 +399,7 @@ export class PawRallyEngine {
   }
 
   private moveCamera(delta: number, snap = false): boolean {
-    const inspecting = this.race.state !== 'running' && this.inspectY !== null;
+    const inspecting = this.inspectY !== null;
     if (!snap && !inspecting && this.race.state !== 'running' && this.race.state !== 'finished') {
       return false;
     }
@@ -380,9 +409,12 @@ export class PawRallyEngine {
 
     if (inspecting && this.inspectY !== null) {
       const y = this.inspectY;
+      const liveHold = this.race.state === 'running';
       const atRoundabout = Math.abs(y - ROUNDABOUT.y + 38) < ROUNDABOUT.outerRadius + 55;
       const wideShot =
-        atRoundabout || SPLITS.some(split => y >= split.from - 105 && y <= split.to + 27);
+        atRoundabout ||
+        (y >= SNOW_GORGE.from - 95 && y <= SNOW_GORGE.to + 24) ||
+        SPLITS.some(split => y >= split.from - 105 && y <= split.to + 27);
       const desiredScale = wideShot
         ? Math.min(this.view.baseScale, this.view.width / 665)
         : this.view.baseScale;
@@ -390,7 +422,8 @@ export class PawRallyEngine {
       this.view.scale =
         snap || Math.abs(desiredScale - currentScale) < 0.001
           ? desiredScale
-          : currentScale + (desiredScale - currentScale) * (1 - Math.exp(-6.5 * delta));
+          : currentScale +
+            (desiredScale - currentScale) * (1 - Math.exp(-(liveHold ? 11 : 6.5) * delta));
       const viewSpan = this.view.height / this.view.scale;
       const viewWidth = this.view.width / this.view.scale;
       const targetX = clamp(
@@ -405,14 +438,16 @@ export class PawRallyEngine {
       );
       const previousX = this.view.left;
       const previousY = this.view.camera;
+      const panRate = liveHold ? 16 : 9;
+      const scrollRate = liveHold ? 18 : 10;
       this.view.left =
         snap || Math.abs(targetX - previousX) < 0.5
           ? targetX
-          : previousX + (targetX - previousX) * (1 - Math.exp(-9 * delta));
+          : previousX + (targetX - previousX) * (1 - Math.exp(-panRate * delta));
       this.view.camera =
         snap || Math.abs(targetY - previousY) < 0.5
           ? targetY
-          : previousY + (targetY - previousY) * (1 - Math.exp(-10 * delta));
+          : previousY + (targetY - previousY) * (1 - Math.exp(-scrollRate * delta));
       return (
         this.view.left !== previousX ||
         this.view.camera !== previousY ||
@@ -428,7 +463,9 @@ export class PawRallyEngine {
     const y = presentFinish ? FINISH : (racer?.y ?? START);
     const atRoundabout = Math.abs(y - ROUNDABOUT.y + 38) < ROUNDABOUT.outerRadius + 55;
     const wideShot =
-      atRoundabout || SPLITS.some(split => y >= split.from - 105 && y <= split.to + 27);
+      atRoundabout ||
+      (y >= SNOW_GORGE.from - 95 && y <= SNOW_GORGE.to + 24) ||
+      SPLITS.some(split => y >= split.from - 105 && y <= split.to + 27);
     const desiredScale = wideShot
       ? Math.min(this.view.baseScale, this.view.width / 665)
       : this.view.baseScale;
@@ -540,6 +577,16 @@ export class PawRallyEngine {
         this.lastBump = this.race.time;
         this.sound.playSpeedBump(pan);
       }
+    } else if (event.type === 'skiJump') {
+      if (this.race.time - this.lastSkiJump > 0.11) {
+        this.lastSkiJump = this.race.time;
+        this.sound.playSkiJump(event.power, pan);
+      }
+    } else if (event.type === 'gorgeDrop') {
+      if (this.race.time - this.lastGorgeDrop > 0.13) {
+        this.lastGorgeDrop = this.race.time;
+        this.sound.playGorgeDrop(pan);
+      }
     }
   };
 
@@ -559,6 +606,8 @@ export class PawRallyEngine {
         const lastArrival = this.race.arrivals.at(-1);
         this.race.state = 'finished';
         this.race.time = Math.max(this.race.time, (lastArrival?.time ?? this.race.time) + 0.56);
+        this.inspectY = null;
+        this.holdingMinimap = false;
         this.showPodium = true;
         this.sound.stopBgm(0.12);
         this.sound.playFinishFanfare();
@@ -648,7 +697,9 @@ export class PawRallyEngine {
           const [iceLeft, iceRight] = iceEdges(focusRacer.y);
           onIce = focusRacer.x > iceLeft && focusRacer.x < iceRight;
         }
-        inFord = fordDepth(focusRacer.x, focusRacer.y) > 0.08;
+        inFord =
+          fordDepth(focusRacer.x, focusRacer.y) > 0.08 ||
+          (focusRacer.inGorge && gorgeStreamDepth(focusRacer.x, focusRacer.y) > 0.1);
       }
       this.sound.updateRaceTelemetry({
         active: true,
@@ -761,8 +812,10 @@ export class PawRallyEngine {
       if (this.race.countdownLeft <= 0) {
         this.race.state = 'running';
         this.countdownDigit = null;
-        // 출발과 함께 리더 추적 카메라로 전환하므로 카운트다운 중 살펴본 위치는 버린다.
-        this.inspectY = null;
+        // 카운트다운 중 미니맵을 계속 누르고 있는 경우가 아니라면 출발과 함께 리더 추적 카메라로 전환한다.
+        if (!this.holdingMinimap) {
+          this.inspectY = null;
+        }
         this.sound.playRaceStart();
         this.sound.startBgm();
         this.emitSnapshot();

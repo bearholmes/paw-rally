@@ -26,22 +26,22 @@ import type {
 
 export const WIDTH = 1100;
 export const START = 252;
-export const FUNNEL_START = 7220;
+export const FUNNEL_START = 7980;
 export const FINISH = FUNNEL_START + 254;
 export const STEP = 1 / 120;
 
 export const ZONES: readonly ZoneInfo[] = [
   { at: 0, name: '설산 슬로프' },
   { at: 1820, name: '침엽수 숲길' },
-  { at: 4240, name: '도심 언덕길' },
+  { at: 5000, name: '도심 언덕길' },
 ];
 
 export const SPLITS: readonly SplitZone[] = [
   {
     id: 'ravine',
     name: '계곡 갈림길',
-    from: 2820,
-    to: 3320,
+    from: 3580,
+    to: 4080,
     spread: 67,
     entry: 0.52,
     bend: -0.12,
@@ -51,26 +51,46 @@ export const SPLITS: readonly SplitZone[] = [
   {
     id: 'worksite',
     name: '공사장 갈림길',
-    from: 5720,
-    to: 6330,
+    from: 6480,
+    to: 7090,
     spread: 65,
     entry: 0.5,
     bend: 0.1,
     gap: 60,
     shortcut: 1,
-    ramp: 6020,
-    ditchFrom: 6078,
-    ditchTo: 6140,
+    ramp: 6780,
+    ditchFrom: 6838,
+    ditchTo: 6900,
   },
 ];
 
 export const ICE_RUN = { from: 625, to: 1400 } as const;
-export const FOREST_FORD = { from: 3420, to: 3666, skew: 44 } as const;
+export const FOREST_FORD = { from: 4180, to: 4426, skew: 44 } as const;
+
+export const SNOW_GORGE = {
+  from: 1745,
+  to: 2445,
+  leftX: 376,
+  rightX: 716,
+  slope: 0.28,
+  rampBaseY: 1765,
+  rampLength: 34,
+  gapY: 96,
+  cliffBaseY: 1861,
+  apexX: 752,
+  apexY: 1861 + 0.28 * (752 - 376),
+  widenFrom: 1862,
+  mergeY: 2330,
+  widenTo: 2445,
+  maxWiden: 224,
+  dividerWidth: 36,
+  clearLift: 9,
+} as const;
 
 export const ROUNDABOUT: RoundaboutObstacle = {
   type: 'roundabout',
   x: WIDTH / 2,
-  y: 6655,
+  y: 7415,
   outerRadius: 190,
   islandRadius: 55,
   length: 142,
@@ -102,26 +122,27 @@ const trail: readonly [number, number, number][] = [
   [345, 480, 220],
   [790, 763, 174],
   [1280, 361, 171],
-  [1720, 718, 178],
-  [2160, 336, 176],
-  [2450, 695, 180],
-  [2665, 392, 174],
-  [2840, 444, 174],
-  [3120, 376, 168],
-  [3560, 712, 166],
-  [3990, 368, 180],
-  [4480, 748, 178],
-  [4890, 356, 186],
-  [5210, 700, 182],
-  [5475, 388, 174],
-  [5740, 458, 174],
-  [5960, 445, 174],
-  [6210, 705, 175],
-  [6445, WIDTH / 2, 204],
-  [6495, WIDTH / 2, 127],
-  [6825, WIDTH / 2, 127],
-  [6910, WIDTH / 2, 166],
-  [7150, WIDTH / 2, 166],
+  [1630, 546, 170],
+  [1985, 546, 170],
+  [2360, 412, 172],
+  [2810, 668, 178],
+  [3260, 396, 175],
+  [3600, 444, 174],
+  [3880, 376, 168],
+  [4320, 712, 166],
+  [4750, 368, 180],
+  [5240, 748, 178],
+  [5650, 356, 186],
+  [5970, 700, 182],
+  [6235, 388, 174],
+  [6500, 458, 174],
+  [6720, 445, 174],
+  [6970, 705, 175],
+  [7205, WIDTH / 2, 204],
+  [7255, WIDTH / 2, 127],
+  [7585, WIDTH / 2, 127],
+  [7670, WIDTH / 2, 166],
+  [7910, WIDTH / 2, 166],
   [FUNNEL_START, WIDTH / 2, 153],
 ];
 
@@ -151,7 +172,50 @@ const funnelSlopes: [number, number] = [
   (WIDTH / 2 + THROAT_HALF_WIDTH - funnelEntry[1]) / (THROAT_START - FUNNEL_START),
 ];
 
-export function trackEdges(y: number): [number, number] {
+export const gorgeRampY = (x: number): number =>
+  SNOW_GORGE.rampBaseY + SNOW_GORGE.slope * (x - SNOW_GORGE.leftX);
+
+export const gorgeCliffY = (x: number): number =>
+  SNOW_GORGE.cliffBaseY + SNOW_GORGE.slope * (x - SNOW_GORGE.leftX);
+
+export function gorgeStreamCenterY(x: number): number {
+  const dx = x - SNOW_GORGE.leftX;
+  const baseSlope = dx <= 376 ? 0.274 * dx : 0.274 * 376 + 0.215 * (dx - 376);
+  const meander = 5.8 * Math.sin(dx / 52 + 0.35) + 2.8 * Math.cos(dx / 28 - 0.6);
+  return 1827 + baseSlope + meander;
+}
+
+export function gorgeStreamHalfWidth(x: number): number {
+  const dx = x - SNOW_GORGE.leftX;
+  return 21.5 + 3.4 * Math.sin(dx / 39 + 1.1) + 1.8 * Math.cos(dx / 22);
+}
+
+export function gorgeStreamDepth(x: number, y: number): number {
+  if (x < SNOW_GORGE.leftX - 8 || y < SNOW_GORGE.rampBaseY || y > SNOW_GORGE.apexY + 34) {
+    return 0;
+  }
+  const [, outerRight] = trackEdges(y);
+  if (x > outerRight) return 0;
+  const cy = gorgeStreamCenterY(x);
+  const hw = gorgeStreamHalfWidth(x);
+  const dist = Math.abs(y - cy);
+  if (dist >= hw + 6) return 0;
+  return clamp(1 - dist / (hw + 6), 0, 1);
+}
+
+export function gorgeRightWiden(y: number): number {
+  if (y <= SNOW_GORGE.widenFrom || y >= SNOW_GORGE.widenTo) return 0;
+  const u = clamp((y - SNOW_GORGE.widenFrom) / (SNOW_GORGE.widenTo - SNOW_GORGE.widenFrom), 0, 1);
+  return SNOW_GORGE.maxWiden * Math.sin(Math.PI * Math.pow(u, 0.7));
+}
+
+export function gorgeDividerWidth(y: number): number {
+  if (y < SNOW_GORGE.apexY || y >= SNOW_GORGE.mergeY) return 0;
+  const v = clamp((y - SNOW_GORGE.apexY) / (SNOW_GORGE.mergeY - SNOW_GORGE.apexY), 0, 1);
+  return SNOW_GORGE.dividerWidth * (1 - v * v);
+}
+
+export function mainTrackEdges(y: number): [number, number] {
   if (y < FUNNEL_START) {
     const [left, right] = downhillEdges(y);
     const radialSquare = ROUNDABOUT.outerRadius ** 2 - (y - ROUNDABOUT.y) ** 2;
@@ -173,6 +237,18 @@ export function trackEdges(y: number): [number, number] {
   const exitSpread = 153 * clamp((y - THROAT_END) / 49, 0, 1);
   const halfWidth = THROAT_HALF_WIDTH + exitSpread;
   return [WIDTH / 2 - halfWidth, WIDTH / 2 + halfWidth];
+}
+
+export function trackEdges(y: number): [number, number] {
+  const [left, right] = mainTrackEdges(y);
+  const gorgeWiden = gorgeRightWiden(y);
+  return gorgeWiden > 0 ? [left, right + gorgeWiden] : [left, right];
+}
+
+export function gorgeDetourEdges(y: number): [number, number] {
+  const [, mainRight] = mainTrackEdges(y);
+  const [, outerRight] = trackEdges(y);
+  return [mainRight + gorgeDividerWidth(y), outerRight];
 }
 
 export function trackCenter(y: number): number {
@@ -301,7 +377,7 @@ function crossing(y: number, period: number): CrossingObstacle {
 }
 
 export const TRAM_CROSSING: TramCrossingObstacle = (() => {
-  const y = 4500;
+  const y = 5350;
   const railY = y + 52;
   const [left, right] = trackEdges(railY);
   return {
@@ -409,6 +485,41 @@ function keepPassable<T extends UnplacedSmallObstacle>(obstacle: T): T & { x: nu
   };
 }
 
+function placeInEdges<T extends UnplacedSmallObstacle>(
+  edgeFn: (y: number) => [number, number],
+  minY: number,
+  maxY: number,
+): (obstacle: T) => T & { x: number } {
+  return obstacle => {
+    const verticalExtent =
+      obstacle.type === 'barrier'
+        ? Math.abs(Math.sin(obstacle.angle)) * obstacle.length + obstacle.radius
+        : obstacle.radius;
+    const horizontalExtent =
+      obstacle.type === 'barrier'
+        ? Math.abs(Math.cos(obstacle.angle)) * obstacle.length + obstacle.radius
+        : obstacle.radius;
+    const [laneLeft, laneRight] = edgeFn(obstacle.y);
+    const desiredX = laneLeft + (laneRight - laneLeft) * obstacle.lane;
+    const edges = [-1, -0.5, 0, 0.5, 1].map(factor =>
+      edgeFn(clamp(obstacle.y + factor * (verticalExtent + RADIUS), minY, maxY)),
+    );
+    const left = Math.max(...edges.map(([x]) => x));
+    const right = Math.min(...edges.map(([, x]) => x));
+    const clearance = RADIUS * 2 + 12;
+    const minX = left + horizontalExtent + 10;
+    const maxX = right - horizontalExtent - 10;
+    const clampedX = clamp(desiredX, minX, maxX);
+    if (
+      clampedX - horizontalExtent - left < clearance &&
+      right - (clampedX + horizontalExtent) < clearance
+    ) {
+      return { ...obstacle, x: (left + right) / 2 };
+    }
+    return { ...obstacle, x: clampedX };
+  };
+}
+
 const smallObstacles: Obstacle[] = [
   peg(0.23, 426, 'coral'),
   peg(0.69, 456, 'blue'),
@@ -417,45 +528,54 @@ const smallObstacles: Obstacle[] = [
   rock(0.64, 1263, 33),
   barrier(0.35, 1385, 43, -0.44),
   peg(0.74, 1495, 'blue'),
-  rock(0.26, 1735, 26),
-  peg(0.21, 1875, 'blue', 13),
-  barrier(0.68, 2065, 45, 0.5),
-  peg(0.24, 2320, 'coral', 13),
-  rock(0.76, 2535, 25),
-  peg(0.26, 2735, 'blue', 12),
-  rock(0.68, 3475, 29),
-  rock(0.27, 3555, 25),
-  rock(0.57, 3615, 20),
-  rock(0.24, 3725, 27),
-  peg(0.75, 3890, 'coral', 12),
-  peg(0.29, 4345, 'coral'),
-  peg(0.71, 4410, 'coral'),
-  barrier(0.27, 4665, 42, -0.46),
-  rock(0.76, 4855, 25),
-  peg(0.24, 5020, 'coral'),
-  rock(0.25, 5190, 26),
-  barrier(0.71, 5355, 42, 0.44),
-  peg(0.72, 5455, 'coral'),
+  peg(0.52, 1565, 'coral', 11),
+  rock(0.27, 1650, 27),
+  rock(0.73, 1686, 27),
+  peg(0.28, 2680, 'coral', 12),
+  rock(0.72, 2985, 25),
+  peg(0.26, 3365, 'blue', 12),
+  rock(0.68, 4235, 29),
+  rock(0.27, 4315, 25),
+  rock(0.57, 4375, 20),
+  rock(0.24, 4485, 27),
+  peg(0.75, 4650, 'coral', 12),
+  peg(0.29, 5085, 'coral'),
+  peg(0.71, 5265, 'coral'),
+  barrier(0.27, 5495, 42, -0.46),
+  rock(0.76, 5635, 25),
+  peg(0.24, 5795, 'coral'),
+  rock(0.25, 5955, 26),
+  barrier(0.71, 6115, 42, 0.44),
+  peg(0.72, 6215, 'coral'),
 ].map(keepPassable);
 
-const ravineLeftObstacles: Obstacle[] = [peg(0.68, 3175, 'blue', 10)].map(splitLaneObstacle(0, -1));
+const gorgeMainObstacles: Obstacle[] = [
+  peg(0.66, 2085, 'blue', 12),
+  barrier(0.34, 2205, 42, 0.46),
+].map(placeInEdges(mainTrackEdges, SNOW_GORGE.apexY + 12, SNOW_GORGE.mergeY - 12));
+
+const gorgeDetourObstacles: Obstacle[] = [peg(0.36, 2175, 'coral', 10)].map(
+  placeInEdges(gorgeDetourEdges, SNOW_GORGE.apexY + 14, SNOW_GORGE.mergeY - 14),
+);
+
+const ravineLeftObstacles: Obstacle[] = [peg(0.68, 3935, 'blue', 10)].map(splitLaneObstacle(0, -1));
 
 const ravineRightObstacles: Obstacle[] = [
-  rock(0.35, 2945, 21),
-  peg(0.68, 3070, 'blue', 11),
-  rock(0.34, 3195, 20),
+  rock(0.35, 3705, 21),
+  peg(0.68, 3830, 'blue', 11),
+  rock(0.34, 3955, 20),
 ].map(splitLaneObstacle(0, 1));
 
-const worksiteLeftObstacles: Obstacle[] = [peg(0.68, 5855, 'coral', 10), rock(0.32, 5990, 19)].map(
+const worksiteLeftObstacles: Obstacle[] = [peg(0.68, 6615, 'coral', 10), rock(0.32, 6750, 19)].map(
   splitLaneObstacle(1, -1),
 );
 
-const worksiteRightObstacles: Obstacle[] = [rock(0.66, 5845, 19), peg(0.32, 5935, 'coral', 10)].map(
+const worksiteRightObstacles: Obstacle[] = [rock(0.66, 6605, 19), peg(0.32, 6695, 'coral', 10)].map(
   splitLaneObstacle(1, 1),
 );
 
 export const DUCK_CROSSWALK: DuckCrosswalkObstacle = (() => {
-  const y = 7040;
+  const y = 7800;
   const [left, right] = trackEdges(y);
   return {
     type: 'duckCrosswalk',
@@ -464,7 +584,7 @@ export const DUCK_CROSSWALK: DuckCrosswalkObstacle = (() => {
     right,
     y,
     reach: 44,
-    triggerY: 6480,
+    triggerY: 7240,
     ducklingCount: 6,
   };
 })();
@@ -472,27 +592,27 @@ export const DUCK_CROSSWALK: DuckCrosswalkObstacle = (() => {
 export const CHALLENGES: readonly Obstacle[] = [
   snowball(812, 37, 0.8),
   snowball(1060, 31, 3.25),
-  rollingLog(1955, 75, 2.7, 0.7),
-  bridgeGate(2985),
-  rollingLog(4115, 72, 2.55, 2.1),
+  rollingLog(2495, 74, 2.7, 0.7),
+  bridgeGate(3745),
+  rollingLog(4875, 72, 2.55, 2.1),
   TRAM_CROSSING,
-  crossing(5560, 2.96),
-  roadTruck(6165),
+  crossing(6320, 2.96),
+  roadTruck(6925),
   ROUNDABOUT,
   DUCK_CROSSWALK,
 ];
 
 const ROAMER_SPAWNS: readonly { kind: RoamerKind; homeY: number; roamY: number }[] = [
-  // 산 구간 (설산 하단 ~ 침엽수 산길): 야생 고라니 4마리
-  { kind: 'gorani', homeY: 1620, roamY: 115 },
-  { kind: 'gorani', homeY: 2285, roamY: 145 },
-  { kind: 'gorani', homeY: 2600, roamY: 145 },
-  { kind: 'gorani', homeY: 3885, roamY: 135 },
-  // 도심 구간 (번화가 애비뉴 ~ 교차로 광장): 무법 킥라니 4대
-  { kind: 'kickrani', homeY: 4815, roamY: 135 },
-  { kind: 'kickrani', homeY: 5105, roamY: 140 },
-  { kind: 'kickrani', homeY: 5385, roamY: 120 },
-  { kind: 'kickrani', homeY: 6405, roamY: 58 },
+  // 산 구간 (설산 점프대 진입 직전 & 합류 이후 완만한 침엽수 산길): 야생 고라니 4마리
+  { kind: 'gorani', homeY: 1595, roamY: 85 },
+  { kind: 'gorani', homeY: 2810, roamY: 130 },
+  { kind: 'gorani', homeY: 3320, roamY: 125 },
+  { kind: 'gorani', homeY: 4645, roamY: 135 },
+  // 도심 구간 (기찻길 상단 초입 1대 + 번화가 애비뉴 2대 + 교차로 광장 1대): 무법 킥라니 4대 분산 배치
+  { kind: 'kickrani', homeY: 5185, roamY: 95 },
+  { kind: 'kickrani', homeY: 5665, roamY: 115 },
+  { kind: 'kickrani', homeY: 6095, roamY: 110 },
+  { kind: 'kickrani', homeY: 7165, roamY: 58 },
 ];
 
 export function makeRoamers(random: () => number = Math.random): RoamingHazard[] {
@@ -533,6 +653,8 @@ export function makeRoamers(random: () => number = Math.random): RoamingHazard[]
 
 export const COURSE: readonly Obstacle[] = [
   ...smallObstacles,
+  ...gorgeMainObstacles,
+  ...gorgeDetourObstacles,
   ...ravineLeftObstacles,
   ...ravineRightObstacles,
   ...worksiteLeftObstacles,
@@ -823,6 +945,9 @@ export function makeRacers(
       lift: 0,
       liftSpeed: 0,
       jumped: false,
+      gorgeJumped: false,
+      clearedGorge: false,
+      inGorge: false,
     };
   });
 }
@@ -1043,6 +1168,7 @@ function collideObstacle(
 }
 
 function collideRacers(a: Racer, b: Racer): void {
+  if (a.inGorge !== b.inGorge && Math.min(a.y, b.y) < SNOW_GORGE.mergeY) return;
   const dx = a.x - b.x;
   const dy = a.y - b.y;
   const target = a.radius + b.radius;
@@ -1077,9 +1203,83 @@ function collideTrackWall(racer: Racer, edge: number, slope: number, inward: num
   racer.vy -= 1.18 * speed * ny;
 }
 
+const GORGE_CLIFF_LEN = Math.hypot(1, SNOW_GORGE.slope);
+const GORGE_CLIFF_NX = SNOW_GORGE.slope / GORGE_CLIFF_LEN;
+const GORGE_CLIFF_NY = -1 / GORGE_CLIFF_LEN;
+
+function collideGorgeWalls(racer: Racer): void {
+  if (racer.y < SNOW_GORGE.from || racer.y > SNOW_GORGE.widenTo) return;
+
+  if (!racer.inGorge) {
+    // 본선(점프 체공 및 착지 고원) 레이서는 합류점 이전까지 본선 우측 난간 안쪽으로 유지
+    if (racer.y >= SNOW_GORGE.widenFrom && racer.y <= SNOW_GORGE.mergeY) {
+      const [, mainRight] = mainTrackEdges(racer.y);
+      if (mainRight - racer.x < racer.radius * 2) {
+        const rightSlope = (mainTrackEdges(racer.y + 1)[1] - mainTrackEdges(racer.y - 1)[1]) / 2;
+        collideTrackWall(racer, mainRight, rightSlope, -1);
+      }
+    }
+    return;
+  }
+
+  // 계곡 추락 레이서: 1) 점프대 아래 북쪽 수직 단차 역주행 방지
+  if (racer.x <= SNOW_GORGE.rightX + 8) {
+    const northY = gorgeRampY(clamp(racer.x, SNOW_GORGE.leftX, SNOW_GORGE.rightX));
+    const northDist = (racer.y - northY) / GORGE_CLIFF_LEN;
+    if (northDist < racer.radius) {
+      const push = racer.radius - northDist;
+      racer.x -= GORGE_CLIFF_NX * push;
+      racer.y -= GORGE_CLIFF_NY * push;
+      const vn = -(racer.vx * GORGE_CLIFF_NX + racer.vy * GORGE_CLIFF_NY);
+      if (vn < 0) {
+        racer.vx += 1.08 * vn * GORGE_CLIFF_NX;
+        racer.vy += 1.08 * vn * GORGE_CLIFF_NY;
+      }
+    }
+  }
+
+  // 2) 대각선(↘) 건너편 절벽 옹벽 충돌 -> 반동 튕김 없이 대각선 협곡 바닥 방향(+x, +y)으로 매끄럽게 활주 전환
+  const dxApex = racer.x - SNOW_GORGE.apexX;
+  const dyApex = racer.y - SNOW_GORGE.apexY;
+  const projAlongCliff = dxApex + dyApex * SNOW_GORGE.slope;
+  if (projAlongCliff <= 0 && racer.y < SNOW_GORGE.apexY + 45) {
+    const dist = (gorgeCliffY(racer.x) - racer.y) / GORGE_CLIFF_LEN;
+    if (dist < racer.radius) {
+      const push = racer.radius - dist + 0.02;
+      racer.x += GORGE_CLIFF_NX * push;
+      racer.y += GORGE_CLIFF_NY * push;
+      const vn = racer.vx * GORGE_CLIFF_NX + racer.vy * GORGE_CLIFF_NY;
+      if (vn < 0) {
+        racer.vx -= 1.02 * vn * GORGE_CLIFF_NX;
+        racer.vy -= 1.02 * vn * GORGE_CLIFF_NY;
+        const slideBoost = -vn * 0.34;
+        racer.vx += slideBoost * -GORGE_CLIFF_NY;
+        racer.vy += slideBoost * GORGE_CLIFF_NX;
+      }
+    }
+  } else if (racer.y < SNOW_GORGE.apexY + racer.radius + 8) {
+    // 대각선 절벽 끝단과 우회로 내측 절벽이 만나는 꼭짓점(apex) 매끄러운 라운드 연결
+    collide(racer, SNOW_GORGE.apexX, SNOW_GORGE.apexY, 0, 0, 0, 0.08);
+  }
+
+  // 3) 우측 계곡 우회로 내측 절벽 분리대 (본선 고원과의 경계)
+  if (racer.y >= SNOW_GORGE.apexY && racer.y <= SNOW_GORGE.mergeY) {
+    const [detourLeft] = gorgeDetourEdges(racer.y);
+    if (racer.x - detourLeft < racer.radius * 2) {
+      const slope = (gorgeDetourEdges(racer.y + 1)[0] - gorgeDetourEdges(racer.y - 1)[0]) / 2;
+      collideTrackWall(racer, detourLeft, slope, 1);
+    }
+  } else if (Math.abs(racer.y - SNOW_GORGE.mergeY) < racer.radius + 6) {
+    const [, mergeX] = mainTrackEdges(SNOW_GORGE.mergeY);
+    collide(racer, mergeX, SNOW_GORGE.mergeY, 2, 0, 0, 0.12);
+  }
+}
+
 function collideWalls(racer: Racer): void {
   const y = Math.min(racer.y, FINISH);
-  const [left, right] = trackEdges(y);
+  const [left, outerRight] = trackEdges(y);
+  const useMainRight = !racer.inGorge && y >= SNOW_GORGE.widenFrom && y <= SNOW_GORGE.mergeY;
+  const right = useMainRight ? mainTrackEdges(y)[1] : outerRight;
   if (Math.min(racer.x - left, right - racer.x) < racer.radius * 2) {
     const [leftSlope, rightSlope] =
       y >= FUNNEL_START
@@ -1088,11 +1288,14 @@ function collideWalls(racer: Racer): void {
           : [0, 0]
         : [
             (trackEdges(y + 1)[0] - trackEdges(y - 1)[0]) / 2,
-            (trackEdges(y + 1)[1] - trackEdges(y - 1)[1]) / 2,
+            useMainRight
+              ? (mainTrackEdges(y + 1)[1] - mainTrackEdges(y - 1)[1]) / 2
+              : (trackEdges(y + 1)[1] - trackEdges(y - 1)[1]) / 2,
           ];
     collideTrackWall(racer, left, leftSlope, 1);
     collideTrackWall(racer, right, rightSlope, -1);
   }
+  collideGorgeWalls(racer);
   const split = splitAt(y);
   if (split) {
     const inner = splitEdges(split, y);
@@ -1136,31 +1339,73 @@ function advanceRacer(racer: Racer, current: number): void {
     inSnow = !onIce;
   }
 
-  const depth = fordDepth(racer.x, racer.y);
+  const rampSampleX = clamp(racer.x, SNOW_GORGE.leftX, SNOW_GORGE.rightX);
+  const rampLipY = gorgeRampY(rampSampleX);
+  const onSkiRamp =
+    !racer.gorgeJumped &&
+    !racer.inGorge &&
+    racer.y >= rampLipY - SNOW_GORGE.rampLength &&
+    racer.y < rampLipY;
+  const skiAirborne = racer.gorgeJumped && !racer.inGorge && racer.lift > 0;
+  const streamDepth = !skiAirborne && racer.inGorge ? gorgeStreamDepth(racer.x, racer.y) : 0;
+  const inDiagonalChasm =
+    racer.inGorge && racer.y < SNOW_GORGE.apexY + 18 && racer.x < SNOW_GORGE.apexX + 18;
+  const onGorgeDetour =
+    racer.inGorge && racer.y >= SNOW_GORGE.apexY && racer.y <= SNOW_GORGE.mergeY;
+
+  const depth = skiAirborne ? 0 : fordDepth(racer.x, racer.y);
   const drySpeed = inDitch
     ? 340
     : onSpeedBump
       ? 330
       : inSnow
         ? 430
-        : onDirt
-          ? 615
-          : onCobble
-            ? 355
-            : onIce
-              ? 895
-              : shortcut && racer.split?.id === 'ravine'
-                ? 835
-                : 770;
+        : streamDepth > 0
+          ? 620 + streamDepth * 265
+          : inDiagonalChasm
+            ? 590
+            : onDirt
+              ? 615
+              : onGorgeDetour
+                ? 725
+                : onCobble
+                  ? 355
+                  : onIce
+                    ? 895
+                    : shortcut && racer.split?.id === 'ravine'
+                      ? 835
+                      : 770;
   const targetSpeed = depth ? 680 - depth * (292 + current * 126) : drySpeed;
 
-  racer.vx *= onDirt || inDitch || onSpeedBump || inSnow ? 0.982 : 0.997;
-  if (depth) racer.vx = racer.vx * (1 - depth * 0.021) - current * depth * 1280 * STEP;
+  if (!skiAirborne) {
+    racer.vx *=
+      streamDepth > 0
+        ? 0.996
+        : onDirt || onGorgeDetour || inDitch || onSpeedBump || inSnow
+          ? 0.986
+          : 0.997;
+    if (streamDepth > 0) {
+      // 왼쪽 -> 오른쪽으로 빠르게 흐르는 해빙 급류 시냇물을 타면 물살 가속 이득을 얻어 빠르게 빠져나간다!
+      const localSlope = (gorgeStreamCenterY(racer.x + 4) - gorgeStreamCenterY(racer.x - 4)) / 8;
+      const invLen = 1 / Math.hypot(1, localSlope);
+      const streamTx = invLen;
+      const streamTy = localSlope * invLen;
+      const currentBoost = (860 + 1040 * streamDepth) * (0.9 + 0.1 * current);
+      racer.vx += currentBoost * streamTx * STEP;
+      racer.vy += (currentBoost * streamTy + (gorgeStreamCenterY(racer.x) - racer.y) * 3.4) * STEP;
+    } else if (inDiagonalChasm) {
+      // 시냇물 바깥 협곡 자갈 바닥의 완만한 우하향 경사
+      racer.vx += 250 * STEP;
+    }
+    if (depth) racer.vx = racer.vx * (1 - depth * 0.021) - current * depth * 1280 * STEP;
 
-  if (racer.vy > targetSpeed) {
-    racer.vy += (targetSpeed - racer.vy) * (inDitch || onSpeedBump ? 0.13 : 0.038 + depth * 0.075);
-  } else {
-    racer.vy = clamp(racer.vy + (shortcut || onIce ? 760 : 630) * STEP, -300, targetSpeed);
+    if (racer.vy > targetSpeed) {
+      racer.vy +=
+        (targetSpeed - racer.vy) * (inDitch || onSpeedBump ? 0.13 : 0.038 + depth * 0.075);
+    } else {
+      const accel = streamDepth > 0 ? 840 : shortcut || onIce ? 760 : 630;
+      racer.vy = clamp(racer.vy + accel * STEP, -300, targetSpeed);
+    }
   }
 
   racer.x += racer.vx * STEP;
@@ -1171,9 +1416,18 @@ function advanceRacer(racer: Racer, current: number): void {
   const targetHeading = clamp(-Math.atan2(racer.vx * 1.38, forwardVy), -1.12, 1.12);
   racer.heading += (targetHeading - racer.heading) * 0.14;
 
-  if (racer.lift || racer.liftSpeed > 0) {
+  if (onSkiRamp) {
+    const progress = clamp(
+      (racer.y - (rampLipY - SNOW_GORGE.rampLength)) / SNOW_GORGE.rampLength,
+      0,
+      1,
+    );
+    racer.lift = Math.max(racer.lift, progress * 10);
+    racer.liftSpeed = Math.max(racer.liftSpeed, 135);
+  } else if (racer.lift || racer.liftSpeed > 0) {
+    const liftGravity = racer.y < 2500 ? 3000 : 1320;
     racer.lift = Math.max(0, racer.lift + racer.liftSpeed * STEP);
-    racer.liftSpeed = racer.lift ? racer.liftSpeed - 1320 * STEP : 0;
+    racer.liftSpeed = racer.lift ? racer.liftSpeed - liftGravity * STEP : 0;
   }
 }
 
@@ -1383,7 +1637,42 @@ export function stepRace(
 
   for (const racer of active) {
     const before = racer.y;
+    const beforeRampY = gorgeRampY(clamp(racer.x, SNOW_GORGE.leftX, SNOW_GORGE.rightX));
     advanceRacer(racer, current);
+
+    // 설산 -> 일반 산 경계 스키 점프대 도약 및 대각선 협곡 통과/추락 판정
+    const afterRampY = gorgeRampY(clamp(racer.x, SNOW_GORGE.leftX, SNOW_GORGE.rightX));
+    if (!racer.gorgeJumped && !racer.inGorge && before < beforeRampY && racer.y >= afterRampY) {
+      racer.gorgeJumped = true;
+      racer.lift = Math.max(racer.lift, 10);
+      racer.liftSpeed = clamp(268 + (racer.vy - 506) * 0.88, 105, 415);
+      onEvent({
+        type: 'skiJump',
+        x: racer.x,
+        y: racer.y,
+        power: clamp((racer.vy - 420) / 300, 0.2, 1),
+      });
+    }
+    if (racer.gorgeJumped && !racer.clearedGorge && !racer.inGorge) {
+      const cliffY = gorgeCliffY(clamp(racer.x, SNOW_GORGE.leftX, SNOW_GORGE.apexX));
+      const rimCheckY = cliffY - 8;
+      if (racer.y >= rimCheckY) {
+        if (racer.lift >= SNOW_GORGE.clearLift) {
+          racer.clearedGorge = true;
+        } else {
+          racer.inGorge = true;
+          racer.lift = 0;
+          racer.liftSpeed = 0;
+          onEvent({ type: 'gorgeDrop', x: racer.x, y: racer.y });
+        }
+      } else if (racer.lift <= 0) {
+        racer.inGorge = true;
+        racer.lift = 0;
+        racer.liftSpeed = 0;
+        onEvent({ type: 'gorgeDrop', x: racer.x, y: racer.y });
+      }
+    }
+
     collideWalls(racer);
 
     if (racer.y > race.farthest) {
@@ -1498,9 +1787,19 @@ export function stepRace(
     }
 
     if (time - racer.advancedAt > 1.7) {
+      if (racer.inGorge && racer.y < SNOW_GORGE.apexY + 12) {
+        racer.vx = 285;
+        racer.advancedAt = time;
+        racer.vx = clamp(racer.vx, -650, 650);
+        continue;
+      }
       const [left, right] = racer.split
         ? laneEdges(racer.split, racer.y, racer.side)
-        : trackEdges(racer.y);
+        : racer.inGorge && racer.y >= SNOW_GORGE.apexY && racer.y <= SNOW_GORGE.mergeY
+          ? gorgeDetourEdges(racer.y)
+          : !racer.inGorge && racer.y >= SNOW_GORGE.widenFrom && racer.y <= SNOW_GORGE.mergeY
+            ? mainTrackEdges(racer.y)
+            : trackEdges(racer.y);
       const towardCenter = racer.x < (left + right) / 2 ? 1 : -1;
       const nearby = COURSE.find(
         item =>

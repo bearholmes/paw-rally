@@ -7,6 +7,7 @@ import {
   FUNNEL_START,
   ICE_RUN,
   ROUNDABOUT,
+  SNOW_GORGE,
   SPLITS,
   START,
   TRAM_CROSSING,
@@ -19,9 +20,16 @@ import {
   fordBanks,
   fordDepth,
   fordFlow,
+  gorgeCliffY,
+  gorgeDetourEdges,
+  gorgeRampY,
+  gorgeStreamCenterY,
+  gorgeStreamDepth,
+  gorgeStreamHalfWidth,
   iceEdges,
   laneEdges,
   logMotion,
+  mainTrackEdges,
   roundaboutAngle,
   snowMotion,
   splitEdges,
@@ -455,6 +463,70 @@ function paintSky(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(0, 145, WIDTH, 110);
 }
 
+const GORGE_STREAM_EXIT_X = (() => {
+  for (let x = SNOW_GORGE.rightX; x <= WIDTH - 30; x += 2) {
+    const cy = gorgeStreamCenterY(x);
+    if (x >= trackEdges(cy)[1]) return x;
+  }
+  return 872;
+})();
+
+function fillStreamBand(
+  ctx: CanvasRenderingContext2D,
+  fromX: number,
+  toX: number,
+  halfScale: number,
+  extraPad: number,
+  offsetY: number,
+  fill: string,
+  step = 10,
+): void {
+  const topPts: Point[] = [];
+  const botPts: Point[] = [];
+  for (let x = fromX; x <= toX; x = Math.min(toX, x + step)) {
+    const cy = gorgeStreamCenterY(x) + offsetY;
+    const hw = gorgeStreamHalfWidth(x) * halfScale + extraPad;
+    topPts.push([x, cy - hw]);
+    botPts.push([x, cy + hw]);
+    if (x === toX) break;
+  }
+  poly(ctx, topPts.concat(botPts.reverse()), fill);
+}
+
+function paintHillsideBrook(ctx: CanvasRenderingContext2D, low: number, high: number): void {
+  if (high < 1680 || low > 2040) return;
+  for (const [fromX, toX, bankColor] of [
+    [-14, SNOW_GORGE.leftX + 6, '#b7ccd0'],
+    [GORGE_STREAM_EXIT_X - 6, WIDTH + 14, '#a6b394'],
+  ] as const) {
+    fillStreamBand(ctx, fromX, toX, 1.0, 5.5, 0, bankColor, 12);
+    fillStreamBand(ctx, fromX, toX, 0.96, 0, 0, '#44727c', 12);
+    fillStreamBand(ctx, fromX, toX, 0.66, 0, 0, '#69a2ac', 12);
+    fillStreamBand(ctx, fromX, toX, 0.34, 0, -1, '#92cad1', 12);
+    for (let rx = fromX + 20; rx < toX - 18; rx += 34) {
+      const ry = gorgeStreamCenterY(rx) + (salt(rx) - 0.5) * 6;
+      line(
+        ctx,
+        [
+          [rx - 8, ry - 1.5],
+          [rx + 1, ry - 3],
+          [rx + 9, ry + 0.5],
+        ],
+        '#e8f8f998',
+        1.5,
+      );
+    }
+  }
+}
+
+function safeBrookPineY(x: number, y: number): number {
+  if (y < 1690 || y > 2045) return y;
+  const cy = gorgeStreamCenterY(x);
+  const clear = gorgeStreamHalfWidth(x) + 12;
+  if (Math.abs(y - cy) >= clear) return y;
+  return y < cy ? cy - clear : cy + clear + 4;
+}
+
 function paintLandscape(ctx: CanvasRenderingContext2D, low: number, high: number): void {
   const first = Math.max(0, Math.floor(low / 100) * 100);
   for (let y = first; y < high + 100; y += 100) {
@@ -505,6 +577,15 @@ function paintLandscape(ctx: CanvasRenderingContext2D, low: number, high: number
         ],
         ['#7296b077', '#4a665c75', '#536d6670'][zone],
       );
+    }
+  }
+  paintHillsideBrook(ctx, low, high);
+  for (let i = firstBand; i * 102 < high + 90; i++) {
+    const y = 160 + i * 102;
+    const [left, right] = trackEdges(Math.min(y, FUNNEL_START));
+    const zone = zoneAt(y);
+    for (const side of [-1, 1]) {
+      const edge = side < 0 ? left : right;
       if (zone === 2) {
         if (i % 3 !== 0) {
           lodge(ctx, side < 0 ? edge - 53 : edge + 16, y + salt(i * side) * 26, side, i);
@@ -513,12 +594,28 @@ function paintLandscape(ctx: CanvasRenderingContext2D, low: number, high: number
         }
       } else {
         const x = side < 0 ? edge - 44 - salt(i * 3) * 12 : edge + 36 + salt(i * 5) * 14;
-        pine(ctx, x, y + 16, 0.67 + salt(i * side) * 0.41, COLORS[zone].forest, zone === 0);
+        pine(
+          ctx,
+          x,
+          safeBrookPineY(x, y + 16),
+          0.67 + salt(i * side) * 0.41,
+          COLORS[zone].forest,
+          zone === 0,
+        );
         if (i % 2 || zone === 1) {
-          pine(ctx, x + side * 39, y - 22, 0.53 + salt(i + side) * 0.36, '#52776c', zone === 0);
+          const x2 = x + side * 39;
+          pine(
+            ctx,
+            x2,
+            safeBrookPineY(x2, y - 22),
+            0.53 + salt(i + side) * 0.36,
+            '#52776c',
+            zone === 0,
+          );
         }
         if (zone === 1) {
-          pine(ctx, x + side * 83, y + 37, 0.74 + salt(i + 7) * 0.41, '#355d4b', false);
+          const x3 = x + side * 83;
+          pine(ctx, x3, safeBrookPineY(x3, y + 37), 0.74 + salt(i + 7) * 0.41, '#355d4b', false);
         }
       }
     }
@@ -564,8 +661,8 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
     [0, COLORS[0].floor],
     [1640, COLORS[0].floor],
     [2000, COLORS[1].floor],
-    [4050, COLORS[1].floor],
-    [4430, COLORS[2].floor],
+    [4810, COLORS[1].floor],
+    [5190, COLORS[2].floor],
     [FINISH + 245, COLORS[2].floor],
   ];
   for (const [at, color] of stops) {
@@ -630,8 +727,8 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
   // 산·숲길 고라니 출몰 초원 구간: 야생 풀포기 및 발자국 오솔길 질감
   for (const [meadowFrom, meadowTo] of [
     [1520, 1740],
-    [2110, 2750],
-    [3720, 4050],
+    [2560, 3510],
+    [4480, 4810],
   ] as const) {
     const mStart = Math.max(begin, meadowFrom);
     const mEnd = Math.min(end, meadowTo);
@@ -693,16 +790,20 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
     }
 
     // 도심 킥라니 공유킥보드 혼잡 대로 구간: 횡단보도 & 퍼스널 모빌리티 주의 다이아몬드 노면 표시
-    for (const crosswalkY of [4688, 5515]) {
+    for (const crosswalkY of [5055, 5535, 6275]) {
       if (crosswalkY + 26 < begin || crosswalkY - 10 > end) continue;
       const [cl, cr] = trackEdges(crosswalkY);
       for (let sx = cl + 18; sx + 14 < cr - 14; sx += 26) {
         box(ctx, sx, crosswalkY - 9, 14, 22, 2, '#f4f2e6c8');
       }
     }
-    const aveStart = Math.max(begin, 4740);
-    const aveEnd = Math.min(end, 5480);
-    if (aveStart < aveEnd) {
+    for (const [blockFrom, blockTo] of [
+      [5110, 5310],
+      [5585, 6235],
+    ] as const) {
+      const aveStart = Math.max(begin, blockFrom);
+      const aveEnd = Math.min(end, blockTo);
+      if (aveStart >= aveEnd) continue;
       for (let y = Math.ceil(aveStart / 148) * 148; y < aveEnd; y += 148) {
         const [al, ar] = trackEdges(y);
         for (const laneX of [al + (ar - al) * 0.25, al + (ar - al) * 0.75]) {
@@ -908,6 +1009,650 @@ function drawIceRun(ctx: CanvasRenderingContext2D, low: number, high: number): v
   }
 }
 
+function drawSnowGorge(ctx: CanvasRenderingContext2D, low: number, high: number): void {
+  const {
+    leftX,
+    rightX,
+    rampBaseY,
+    rampLength,
+    cliffBaseY,
+    apexX,
+    apexY,
+    widenFrom,
+    mergeY,
+    widenTo,
+  } = SNOW_GORGE;
+  if (high < rampBaseY - 90 || low > widenTo + 30) return;
+
+  const rampRightY = gorgeRampY(rightX);
+  const cliffRightMainY = gorgeCliffY(rightX);
+
+  // 1) 우측 계곡 우회 산길 바닥 (저지대 습윤 흙·자갈 노면)
+  const detourStart = Math.max(low - 20, widenFrom);
+  const detourEnd = Math.min(high + 20, widenTo);
+  if (detourStart < detourEnd) {
+    const valleySample = (y: number): [number, number] => {
+      const [, outerR] = trackEdges(y);
+      if (y < apexY) {
+        const t = clamp((y - widenFrom) / (apexY - widenFrom), 0, 1);
+        return [rightX + (apexX - rightX) * t - 6, outerR];
+      }
+      if (y <= mergeY) return gorgeDetourEdges(y);
+      const [, mainR] = mainTrackEdges(y);
+      const fade = clamp((y - mergeY) / (widenTo - mergeY), 0, 1);
+      return [mainR - 14 * Math.sin(Math.PI * fade), outerR];
+    };
+    fillSpan(ctx, detourStart, detourEnd, valleySample, '#a89a7b');
+    fillSpan(
+      ctx,
+      detourStart,
+      detourEnd,
+      y => {
+        const [l, r] = valleySample(y);
+        const pad = Math.min(11, (r - l) * 0.14);
+        return [l + pad, r - pad];
+      },
+      '#b6a889',
+    );
+
+    // 우회로 바퀴 자국, 자갈 및 본선 합류 유도 노면 화살표
+    for (
+      let y = Math.max(Math.ceil(detourStart / 20) * 20, widenFrom + 16);
+      y < detourEnd - 8;
+      y += 20
+    ) {
+      const [l, r] = valleySample(y);
+      const span = r - l;
+      if (span < 28) continue;
+      const px = l + 14 + salt(y * 3 + 7) * (span - 28);
+      ellipse(ctx, px, y, 2.4 + salt(y) * 2.8, 1.7, '#7568506b');
+      if (y % 40 === 0 && y >= apexY + 10 && y <= mergeY - 12) {
+        const [nl, nr] = valleySample(y + 18);
+        line(
+          ctx,
+          [
+            [l + span * 0.48, y],
+            [nl + (nr - nl) * 0.48, y + 18],
+          ],
+          '#86785d54',
+          2.2,
+        );
+      }
+    }
+    for (const guideY of [mergeY - 58, mergeY - 26, mergeY + 8]) {
+      if (guideY < low - 20 || guideY > high + 20) continue;
+      const [l, r] = valleySample(guideY);
+      const cx = (l + r) / 2;
+      line(
+        ctx,
+        [
+          [cx + 9, guideY - 7],
+          [cx - 3, guideY + 3],
+          [cx + 11, guideY + 5],
+        ],
+        '#efe8ce9e',
+        2.6,
+      );
+    }
+  }
+
+  // 2) 대각선(↘) 해빙 협곡 바닥 & 수직 북벽 절개면 & 해빙 물길
+  if (high >= rampBaseY - 8 && low <= apexY + 52) {
+    const chasmSouthEastY = apexY + 34;
+    const eastRim: Point[] = [];
+    for (let y = rampRightY; y <= chasmSouthEastY; y += 12) {
+      eastRim.push([trackEdges(y)[1] - 3, y]);
+    }
+    eastRim.push([trackEdges(chasmSouthEastY)[1] - 3, chasmSouthEastY]);
+
+    const chasmPoly: Point[] = [
+      [leftX, rampBaseY],
+      [rightX, rampRightY],
+      ...eastRim,
+      [gorgeDetourEdges(chasmSouthEastY)[0], chasmSouthEastY],
+      [apexX, apexY],
+      [leftX, cliffBaseY],
+    ];
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(chasmPoly[0][0], chasmPoly[0][1]);
+    for (let i = 1; i < chasmPoly.length; i++) {
+      ctx.lineTo(chasmPoly[i][0], chasmPoly[i][1]);
+    }
+    ctx.closePath();
+    ctx.clip();
+
+    const chasmGrad = ctx.createLinearGradient(0, rampBaseY, 120, apexY);
+    chasmGrad.addColorStop(0, '#445558');
+    chasmGrad.addColorStop(0.45, '#6c7568');
+    chasmGrad.addColorStop(1, '#9b8f74');
+    ctx.fillStyle = chasmGrad;
+    ctx.fillRect(leftX - 8, rampBaseY - 4, WIDTH - leftX + 12, apexY - rampBaseY + 20);
+
+    // 점프대 직하방 깊은 협곡 투영 그림자 + 2.5D 북쪽 빙하·암벽 수직 단차(높이 24px)
+    const wallDepth = 23;
+    poly(
+      ctx,
+      [
+        [leftX, rampBaseY],
+        [rightX + 8, rampRightY + 2],
+        [rightX + 26, rampRightY + wallDepth + 15],
+        [leftX, rampBaseY + wallDepth + 14],
+      ],
+      '#1a2b306e',
+    );
+    poly(
+      ctx,
+      [
+        [leftX, rampBaseY],
+        [rightX + 4, rampRightY + 1],
+        [rightX + 4, rampRightY + wallDepth],
+        [leftX, rampBaseY + wallDepth],
+      ],
+      '#2c3f46',
+    );
+    poly(
+      ctx,
+      [
+        [leftX, rampBaseY],
+        [rightX + 4, rampRightY + 1],
+        [rightX + 4, rampRightY + 9],
+        [leftX, rampBaseY + 9],
+      ],
+      '#46636d',
+    );
+    // 북벽 암반 절리 & 고드름 해빙 줄기
+    for (let sx = leftX + 22; sx < rightX - 10; sx += 34) {
+      const sy = gorgeRampY(sx);
+      const icicleH = 8 + salt(sx) * 9;
+      poly(
+        ctx,
+        [
+          [sx - 3, sy + 1],
+          [sx + 3, sy + 2],
+          [sx, sy + icicleH],
+        ],
+        '#cbe8efbf',
+      );
+      line(
+        ctx,
+        [
+          [sx + 13, sy + 5],
+          [sx + 11, sy + wallDepth - 2],
+        ],
+        '#1d2c3199',
+        1.6,
+      );
+    }
+
+    // 자연스럽게 굽이치며 왼쪽 산기슭에서 오른쪽 숲으로 흘러가는 해빙 급류 시냇물 바닥 & 자갈 물가
+    const streamToX = GORGE_STREAM_EXIT_X + 6;
+    fillStreamBand(ctx, leftX - 4, streamToX, 1.0, 7.5, 0, '#786f589c', 9);
+    fillStreamBand(ctx, leftX - 4, streamToX, 1.0, 3.5, 0, '#cfc7a6', 9);
+    fillStreamBand(ctx, leftX - 4, streamToX, 0.98, 0, 0, '#416f7a', 9);
+    fillStreamBand(ctx, leftX - 4, streamToX, 0.72, 0, 0.5, '#649ea8', 9);
+    fillStreamBand(ctx, leftX - 4, streamToX, 0.4, 0, -1.2, '#8fc9d1', 9);
+
+    // 물가 양안의 자연 자갈·이끼 바위 디테일 (직선 테이프 느낌을 없애는 유기적 수변)
+    for (let px = leftX + 16; px < streamToX - 18; px += 23) {
+      const cy = gorgeStreamCenterY(px);
+      const hw = gorgeStreamHalfWidth(px);
+      const side = Math.floor(px / 23) % 2 === 0 ? -1 : 1;
+      const py = cy + side * (hw + 1.5 + salt(px) * 3.5);
+      const rx = 2.4 + salt(px + 3) * 3.4;
+      const ry = 1.6 + salt(px + 9) * 1.8;
+      ellipse(ctx, px + 0.8, py + 1, rx, ry, '#2d413e54');
+      ellipse(ctx, px, py, rx, ry, side < 0 ? '#8c9282' : '#afa88d');
+    }
+
+    // 협곡 좌측 암벽: 시냇물이 쏟아져 들어오는 바위 협곡 유입구(Cleft)를 열어 둠
+    const inletY = gorgeStreamCenterY(leftX);
+    const inletHW = gorgeStreamHalfWidth(leftX);
+    for (const [segTop, segBot] of [
+      [rampBaseY - 2, inletY - inletHW - 2],
+      [inletY + inletHW + 2, cliffBaseY + 2],
+    ] as const) {
+      if (segBot <= segTop) continue;
+      poly(
+        ctx,
+        [
+          [leftX - 6, segTop],
+          [leftX + 9, segTop + 4],
+          [leftX + 9, segBot - 2],
+          [leftX - 6, segBot],
+        ],
+        '#464d49',
+      );
+      line(
+        ctx,
+        [
+          [leftX, segTop],
+          [leftX, segBot],
+        ],
+        '#7d8478',
+        3.5,
+      );
+    }
+    ctx.restore();
+
+    // 좌측 설벽·제방 위로 산기슭 시냇물이 끊김 없이 협곡 유입구로 쏟아져 들어오도록 연결
+    fillStreamBand(ctx, leftX - 32, leftX + 10, 1.0, 3.2, 0, '#b9cdd0', 8);
+    fillStreamBand(ctx, leftX - 32, leftX + 10, 0.96, 0, 0, '#42707a', 8);
+    fillStreamBand(ctx, leftX - 32, leftX + 10, 0.68, 0, 0.4, '#659fa9', 8);
+    fillStreamBand(ctx, leftX - 32, leftX + 10, 0.36, 0, -1, '#90cad2', 8);
+    for (const dir of [-1, 1]) {
+      const by = inletY + dir * (inletHW + 3);
+      ellipse(ctx, leftX + 2, by + 1.5, 8.5, 6, '#27383866');
+      ellipse(ctx, leftX + 1, by, 7.5, 5.2, '#5a635c');
+      ellipse(ctx, leftX, by - 1, 4.8, 3.1, '#8d9689');
+    }
+    ellipse(ctx, leftX + 6, inletY, 7.5, inletHW * 0.72, '#c8f0f4ad');
+
+    // 우측 외곽 제방(paintSlope) 위로 시냇물을 이어 준 뒤 그 위에 통나무 교량(목재 암거 다리) 배치
+    fillStreamBand(
+      ctx,
+      GORGE_STREAM_EXIT_X - 6,
+      GORGE_STREAM_EXIT_X + 34,
+      1.0,
+      4.5,
+      0,
+      '#a6b394',
+      8,
+    );
+    fillStreamBand(
+      ctx,
+      GORGE_STREAM_EXIT_X - 6,
+      GORGE_STREAM_EXIT_X + 34,
+      0.96,
+      0,
+      0,
+      '#44727c',
+      8,
+    );
+    fillStreamBand(
+      ctx,
+      GORGE_STREAM_EXIT_X - 6,
+      GORGE_STREAM_EXIT_X + 34,
+      0.66,
+      0,
+      0,
+      '#69a2ac',
+      8,
+    );
+    fillStreamBand(
+      ctx,
+      GORGE_STREAM_EXIT_X - 6,
+      GORGE_STREAM_EXIT_X + 34,
+      0.34,
+      0,
+      -1,
+      '#92cad1',
+      8,
+    );
+
+    const exitY = gorgeStreamCenterY(GORGE_STREAM_EXIT_X);
+    const exitHW = gorgeStreamHalfWidth(GORGE_STREAM_EXIT_X);
+    const topBridgeY = exitY - exitHW - 5;
+    const botBridgeY = exitY + exitHW + 5;
+    const topBridgeX = trackEdges(topBridgeY)[1];
+    const botBridgeX = trackEdges(botBridgeY)[1];
+    line(
+      ctx,
+      [
+        [topBridgeX + 2, topBridgeY + 2],
+        [botBridgeX + 2, botBridgeY + 2],
+      ],
+      '#1d2e2b70',
+      14,
+    );
+    line(
+      ctx,
+      [
+        [topBridgeX, topBridgeY],
+        [botBridgeX, botBridgeY],
+      ],
+      '#4f3e2d',
+      12,
+    );
+    line(
+      ctx,
+      [
+        [topBridgeX, topBridgeY],
+        [botBridgeX, botBridgeY],
+      ],
+      '#a68256',
+      7.5,
+    );
+    for (const [ax, ay] of [
+      [topBridgeX, topBridgeY],
+      [botBridgeX, botBridgeY],
+    ]) {
+      box(ctx, ax - 5, ay - 5, 10, 10, 2.5, '#595246');
+      dot(ctx, ax, ay - 1, 3.2, '#b5ad96');
+    }
+  }
+
+  // 3) 본선 고원과 우측 저지대 우회로 사이의 2.5D 암벽 단차 분리대 (cliffRightMainY ~ mergeY)
+  const divStart = Math.max(low - 20, cliffRightMainY);
+  const divEnd = Math.min(high + 20, mergeY);
+  if (divStart < divEnd) {
+    const dividerOuterAt = (y: number): number => {
+      if (y < apexY) {
+        const t = clamp((y - cliffRightMainY) / Math.max(0.1, apexY - cliffRightMainY), 0, 1);
+        return rightX + (apexX - rightX) * t;
+      }
+      return gorgeDetourEdges(y)[0];
+    };
+    // 저지대 우회로 위로 드리워지는 고원 절벽 그림자
+    fillSpan(
+      ctx,
+      divStart,
+      divEnd,
+      y => {
+        const [, mainR] = mainTrackEdges(y);
+        const detourL = dividerOuterAt(y);
+        return [mainR + 4, detourL + 9];
+      },
+      '#24332c5c',
+    );
+    fillSpan(ctx, divStart, divEnd, y => [mainTrackEdges(y)[1], dividerOuterAt(y)], '#4a4438');
+    fillSpan(
+      ctx,
+      divStart,
+      divEnd,
+      y => {
+        const [, mainR] = mainTrackEdges(y);
+        const detourL = dividerOuterAt(y);
+        return [mainR, mainR + (detourL - mainR) * 0.62];
+      },
+      '#736b58',
+    );
+    const [divInner, divOuter] = spanPoints(divStart, divEnd, y => [
+      mainTrackEdges(y)[1],
+      dividerOuterAt(y),
+    ]);
+    line(ctx, divOuter, '#383329', 2.8);
+    // 본선 고원 우측 가장자리 통나무 안전 난간 (대각선 남벽 끝단에서 끊김 없이 이어짐)
+    line(ctx, divInner, '#4e3f2f', 8);
+    line(ctx, divInner, '#9b7950', 5);
+    line(ctx, divInner, '#d4af7d', 1.8);
+    for (let py = Math.ceil((divStart + 6) / 46) * 46; py < divEnd - 8; py += 46) {
+      const px = mainTrackEdges(py)[1];
+      box(ctx, px - 3.5, py - 5, 7, 8, 2, '#5c4632');
+      ellipse(ctx, px, py - 4, 3, 2, '#cfa774');
+    }
+  }
+  if (mergeY >= low - 12 && mergeY <= high + 12) {
+    const [, mergeX] = mainTrackEdges(mergeY);
+    ellipse(ctx, mergeX + 2, mergeY + 2, 7, 5, '#2b3a325c');
+    dot(ctx, mergeX, mergeY, 5.5, '#595141');
+    dot(ctx, mergeX - 1, mergeY - 1, 3.2, '#a3987d');
+  }
+
+  // 4) 건너편 대각선(↘) 착지 고원 절벽 옹벽 (추락 개모차를 우회로로 유도하는 핵심 대각선 벽)
+  if (high >= cliffBaseY - 16 && low <= apexY + 24) {
+    line(
+      ctx,
+      [
+        [leftX + 1, cliffBaseY - 3],
+        [apexX + 2, apexY - 3],
+      ],
+      '#1e2d2b7a',
+      11,
+    );
+    line(
+      ctx,
+      [
+        [leftX, cliffBaseY],
+        [apexX, apexY],
+      ],
+      '#474034',
+      9.5,
+    );
+    line(
+      ctx,
+      [
+        [leftX, cliffBaseY + 1.5],
+        [apexX - 1, apexY + 1.5],
+      ],
+      '#8d836b',
+      5,
+    );
+    line(
+      ctx,
+      [
+        [leftX + 2, cliffBaseY + 2.8],
+        [rightX, cliffRightMainY + 2.8],
+      ],
+      '#dfd8c0',
+      2.2,
+    );
+    // 착지 사면 쿠션 더스트 라인
+    for (let lx = leftX + 34; lx < rightX - 24; lx += 54) {
+      const ly = gorgeCliffY(lx) + 16;
+      line(
+        ctx,
+        [
+          [lx - 8, ly],
+          [lx, ly + 7],
+          [lx + 8, ly],
+        ],
+        '#8f8a7078',
+        2.2,
+      );
+    }
+  }
+
+  // 5) 설산 끝자락 대각선 2.5D 목재·설판 스키 점프대 (gorgeRampY(x) - rampLength ~ gorgeRampY(x))
+  if (high >= rampBaseY - 85 && low <= rampRightY + 26) {
+    // 점프대 진입 전 설면 가속 유도 쉐브론 마킹
+    for (const laneRatio of [0.24, 0.5, 0.76]) {
+      const ax = leftX + (rightX - leftX) * laneRatio;
+      const ay = gorgeRampY(ax) - rampLength - 24;
+      for (const dy of [-13, 0]) {
+        line(
+          ctx,
+          [
+            [ax - 11, ay + dy - 5],
+            [ax, ay + dy + 4],
+            [ax + 11, ay + dy - 5],
+          ],
+          '#4a8ba396',
+          2.8,
+        );
+      }
+    }
+
+    // 점프대 리프 하부 목재 트러스 기둥 (북벽 위로 돌출된 캔틸레버 구조물)
+    for (let tx = leftX + 22; tx <= rightX - 18; tx += 46) {
+      const ty = gorgeRampY(tx);
+      box(ctx, tx - 4, ty - 1, 8, 13, 1.5, '#3b2c20');
+      box(ctx, tx - 3, ty - 1, 4, 11, 1, '#6f533b');
+    }
+
+    const deckL = leftX + 3;
+    const deckR = rightX - 3;
+    const deckTopL = gorgeRampY(deckL) - rampLength;
+    const deckTopR = gorgeRampY(deckR) - rampLength;
+    const deckBotL = gorgeRampY(deckL);
+    const deckBotR = gorgeRampY(deckR);
+
+    // 점프대 목재 프레임 테두리
+    poly(
+      ctx,
+      [
+        [deckL - 2, deckTopL - 1],
+        [deckR + 2, deckTopR - 1],
+        [deckR + 2, deckBotR + 4],
+        [deckL - 2, deckBotL + 4],
+      ],
+      '#3a2d22',
+    );
+    // 점프대 경사 설판 데크 (도약 끝단으로 갈수록 밝게 솟아오르는 2.5D 명암)
+    const rampGrad = ctx.createLinearGradient(0, deckTopL, 0, deckBotR);
+    rampGrad.addColorStop(0, '#c3dfe7');
+    rampGrad.addColorStop(0.68, '#eaf7fa');
+    rampGrad.addColorStop(1, '#ffffff');
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(deckL, deckTopL);
+    ctx.lineTo(deckR, deckTopR);
+    ctx.lineTo(deckR, deckBotR + 1);
+    ctx.lineTo(deckL, deckBotL + 1);
+    ctx.closePath();
+    ctx.fillStyle = rampGrad;
+    ctx.fill();
+    ctx.clip();
+
+    // 스키 점프 트랙 세로 그루브 & 도약 끝단 오렌지·골드 세이프티 스트라이프
+    for (let gx = deckL + 22; gx < deckR - 14; gx += 28) {
+      const gy = gorgeRampY(gx);
+      line(
+        ctx,
+        [
+          [gx, gy - rampLength + 2],
+          [gx, gy - 8],
+        ],
+        '#8db8c775',
+        1.6,
+      );
+    }
+    poly(
+      ctx,
+      [
+        [deckL - 4, deckBotL - 9],
+        [deckR + 4, deckBotR - 9],
+        [deckR + 4, deckBotR + 2],
+        [deckL - 4, deckBotL + 2],
+      ],
+      '#cf5b47',
+    );
+    for (let sx = deckL + 6; sx < deckR + 16; sx += 26) {
+      const sy = gorgeRampY(sx);
+      poly(
+        ctx,
+        [
+          [sx, sy - 9],
+          [sx + 12, sy - 9 + 12 * SNOW_GORGE.slope],
+          [sx + 5, sy + 2 + 5 * SNOW_GORGE.slope],
+          [sx - 7, sy + 2 - 7 * SNOW_GORGE.slope],
+        ],
+        '#f6cf57',
+      );
+    }
+    ctx.restore();
+
+    // 도약 리프 하이라이트 엣지 및 양끝 스키 점프 기문 깃발
+    line(
+      ctx,
+      [
+        [deckL, deckBotL + 1.5],
+        [deckR, deckBotR + 1.5],
+      ],
+      '#fffef5',
+      2.4,
+    );
+    for (const [fx, fy, col, shade] of [
+      [leftX + 6, rampBaseY, '#cf5b47', '#963828'],
+      [rightX - 6, rampRightY, '#3c75a1', '#254f72'],
+    ] as const) {
+      ellipse(ctx, fx + 2, fy + 2, 6, 3.5, '#243a4052');
+      line(
+        ctx,
+        [
+          [fx, fy],
+          [fx - 2, fy - 28],
+        ],
+        '#364b54',
+        3.2,
+      );
+      poly(
+        ctx,
+        [
+          [fx - 2, fy - 27],
+          [fx + 17, fy - 24],
+          [fx + 11, fy - 19],
+          [fx + 16, fy - 14],
+          [fx - 1, fy - 16],
+        ],
+        shade,
+      );
+      poly(
+        ctx,
+        [
+          [fx - 2.5, fy - 28.5],
+          [fx + 16, fy - 25.5],
+          [fx + 10, fy - 20.5],
+          [fx + 15, fy - 15.5],
+          [fx - 1.5, fy - 17.5],
+        ],
+        col,
+      );
+    }
+  }
+}
+
+function drawGorgeStreamFlow(
+  ctx: CanvasRenderingContext2D,
+  low: number,
+  high: number,
+  time: number,
+  phase: number,
+): void {
+  if (high < SNOW_GORGE.rampBaseY + 12 || low > SNOW_GORGE.apexY + 36) return;
+  const startX = SNOW_GORGE.leftX + 3;
+  const endX = GORGE_STREAM_EXIT_X - 10;
+  const spanX = Math.max(1, endX - startX);
+  const flow = fordFlow(time, phase);
+
+  // 좌측 바위 협곡 유입구 실시간 물보라 거품
+  const inletY = gorgeStreamCenterY(SNOW_GORGE.leftX + 4);
+  const inletHW = gorgeStreamHalfWidth(SNOW_GORGE.leftX);
+  for (let k = 0; k < 4; k++) {
+    const pulse = (time * 2.1 + k * 0.25) % 1;
+    const fx = SNOW_GORGE.leftX + 4 + pulse * 18;
+    const fy = inletY + (k % 2 === 0 ? -1 : 1) * (2.5 + salt(k * 9) * (inletHW * 0.45));
+    ellipse(ctx, fx, fy, (4.5 - pulse * 2.2) * flow, 2.2 - pulse * 0.8, '#effcfdc4');
+  }
+
+  // 왼쪽 -> 오른쪽(+x, +y)으로 빠르게 흘러가는 실시간 물살 파문 & 포말 리본
+  const laneOffsets = [-0.46, -0.14, 0.2, 0.5];
+  for (let laneIdx = 0; laneIdx < laneOffsets.length; laneIdx++) {
+    const laneRatio = laneOffsets[laneIdx];
+    const count = 7;
+    for (let i = 0; i < count; i++) {
+      const progress =
+        (i / count +
+          salt(laneIdx * 13 + i * 7) * 0.08 +
+          time * (0.42 + (1 - Math.abs(laneRatio)) * 0.16)) %
+        1;
+      const x = startX + progress * spanX;
+      const cy = gorgeStreamCenterY(x);
+      if (cy < low - 16 || cy > high + 16) continue;
+      const hw = gorgeStreamHalfWidth(x);
+      const y = cy + laneRatio * hw * 0.92;
+      const nextX = x + (13 + salt(i + laneIdx * 5) * 11) * flow;
+      const midX = (x + nextX) * 0.5;
+      const nextY = gorgeStreamCenterY(nextX) + laneRatio * gorgeStreamHalfWidth(nextX) * 0.92;
+      const arch = (laneIdx % 2 === 0 ? -1.5 : 1.5) * flow;
+      const edgeFade = Math.min(1, progress * 8, (1 - progress) * 8);
+      ctx.globalAlpha = edgeFade;
+      line(
+        ctx,
+        [
+          [x, y],
+          [midX, (y + nextY) * 0.5 + arch],
+          [nextX, nextY],
+        ],
+        Math.abs(laneRatio) < 0.25 ? '#eefcfdcf' : '#cdeff39e',
+        Math.abs(laneRatio) < 0.25 ? 2.0 : 1.45,
+      );
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
 function drawRavine(
   ctx: CanvasRenderingContext2D,
   split: RavineSplit,
@@ -1083,23 +1828,203 @@ function drawWorksite(
       }
     }
   }
-  if (end >= split.ramp - 54 && start <= split.ditchTo + 8) {
-    // 움푹 파인 물웅덩이 트렌치 (상단 수직 내벽 암부 단차 + 깊은 수면)
-    fillSpan(ctx, split.ditchFrom - 2, split.ditchTo + 2, rampRoad, '#35484b');
-    fillSpan(ctx, split.ditchFrom + 7, split.ditchTo, rampRoad, '#496f75');
-    fillSpan(ctx, split.ditchFrom + 12, split.ditchTo - 5, rampRoad, '#69979e');
-    for (let y = split.ditchFrom + 15; y < split.ditchTo - 6; y += 12) {
+  if (end >= split.ramp - 54 && start <= split.ditchTo + 32) {
+    // 도로 굴착 비포장 파쇄 노반 + 바퀴 빗물 웅덩이 + 임시 철제 복공판 구간
+    const cutTop = split.ditchFrom;
+    const cutBot = split.ditchTo;
+    const cutInset = (y: number): [number, number] => {
       const [l, r] = rampRoad(y);
-      line(
+      return [l + 2.5, r - 2.5];
+    };
+
+    // 굴착 구간 아래쪽 아스팔트로 이어지는 진흙·모래 타이어 흔적
+    for (const trackRatio of [0.32, 0.68]) {
+      const rutPts: Point[] = [];
+      for (let ry = cutBot + 1; ry <= cutBot + 24; ry += 6) {
+        const [rl, rr] = cutInset(ry);
+        rutPts.push([rl + (rr - rl) * trackRatio, ry]);
+      }
+      line(ctx, rutPts, '#82765f4a', 5.5);
+    }
+
+    // 아스팔트 절단부 외곽 타르 실링(Cold-patch) 테두리
+    fillSpan(
+      ctx,
+      cutTop - 2,
+      cutBot + 2.5,
+      y => {
+        const [l, r] = rampRoad(y);
+        return [l + 1.5, r - 1.5];
+      },
+      '#28302f',
+    );
+
+    const [cutLeftPts, cutRightPts] = spanPoints(cutTop, cutBot, cutInset, 4);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cutLeftPts[0][0], cutLeftPts[0][1]);
+    for (const pt of cutLeftPts.slice(1).concat([...cutRightPts].reverse())) {
+      ctx.lineTo(pt[0], pt[1]);
+    }
+    ctx.closePath();
+    ctx.clip();
+
+    const cutMinX = Math.min(...cutLeftPts.map(([x]) => x)) - 20;
+    const cutMaxX = Math.max(...cutRightPts.map(([x]) => x)) + 20;
+
+    // 1) 파쇄 자갈·모래 굴착 노반 베이스
+    const bedGrad = ctx.createLinearGradient(0, cutTop, 0, cutBot);
+    bedGrad.addColorStop(0, '#625746');
+    bedGrad.addColorStop(0.18, '#7d705a');
+    bedGrad.addColorStop(0.85, '#887a63');
+    bedGrad.addColorStop(1, '#6c614e');
+    ctx.fillStyle = bedGrad;
+    ctx.fillRect(cutMinX, cutTop - 2, cutMaxX - cutMinX, cutBot - cutTop + 4);
+
+    // 아스팔트 절삭기 세로 홈(Milling grooves) 및 자갈 알갱이 질감
+    for (let y = cutTop + 6; y < cutBot - 3; y += 7) {
+      const [l, r] = cutInset(y);
+      const span = r - l;
+      for (let k = 0; k < 5; k++) {
+        const px = l + 8 + salt(y * 7 + k * 13) * Math.max(16, span - 16);
+        const py = y + (salt(y + k * 5) - 0.5) * 4;
+        ellipse(
+          ctx,
+          px,
+          py,
+          1.8 + salt(px) * 2.1,
+          1.2 + salt(py) * 1.1,
+          k % 2 === 0 ? '#a6998088' : '#5248387a',
+        );
+      }
+    }
+    for (const ratio of [0.14, 0.26, 0.42, 0.58, 0.74, 0.87]) {
+      const groove: Point[] = [];
+      for (let gy = cutTop + 3; gy <= cutBot - 2; gy += 10) {
+        const [gl, gr] = cutInset(gy);
+        groove.push([gl + (gr - gl) * ratio, gy]);
+      }
+      line(ctx, groove, '#574c3b48', 1.4);
+    }
+
+    // 2) 우측 바퀴 패임 자리에 고인 자연스러운 흙탕물·빗물 웅덩이
+    const puddleY = cutTop + (cutBot - cutTop) * 0.56;
+    const [pLeft, pRight] = cutInset(puddleY);
+    const puddleX = pLeft + (pRight - pLeft) * 0.73;
+    const puddleRx = Math.min(31, (pRight - pLeft) * 0.21);
+    ellipse(ctx, puddleX, puddleY + 1, puddleRx + 6, 17.5, '#594e3d9e');
+    ellipse(ctx, puddleX - 1, puddleY, puddleRx + 1.5, 14, '#3d5558');
+    ellipse(ctx, puddleX + 1, puddleY - 0.5, puddleRx - 3, 10.5, '#5b8187');
+    ellipse(ctx, puddleX - 4, puddleY - 3, puddleRx * 0.48, 4.2, '#9ec4c978');
+    line(
+      ctx,
+      [
+        [puddleX - puddleRx * 0.42, puddleY - 3.5],
+        [puddleX + puddleRx * 0.16, puddleY - 4.5],
+      ],
+      '#dff4f596',
+      1.6,
+    );
+
+    // 3) 상단 아스팔트 수직 절단 단차 벽(2.5D 깊이감) & 하단 경사 복귀턱
+    fillSpan(ctx, cutTop - 1, cutTop + 5.5, cutInset, '#2f3836');
+    fillSpan(ctx, cutTop + 5.5, cutTop + 10, cutInset, '#18201e54');
+    fillSpan(ctx, cutBot - 3.5, cutBot + 1, cutInset, '#46504e');
+    ctx.restore();
+
+    // 절단선 상·하단 밝은 콘크리트/아스팔트 절삭 엣지 라인
+    const [topEdgeL, topEdgeR] = cutInset(cutTop);
+    line(
+      ctx,
+      [
+        [topEdgeL, cutTop],
+        [topEdgeR, cutTop],
+      ],
+      '#bac5c275',
+      1.6,
+    );
+    const [botEdgeL, botEdgeR] = cutInset(cutBot);
+    line(
+      ctx,
+      [
+        [botEdgeL, cutBot],
+        [botEdgeR, cutBot],
+      ],
+      '#c3cecb80',
+      1.8,
+    );
+
+    // 4) 굴착 구간 좌반부를 덮어 연결한 임시 철제 복공판(Steel Trench Plates) 2매
+    for (const [r0, r1] of [
+      [0.08, 0.29],
+      [0.305, 0.515],
+    ] as const) {
+      const plateTop = cutTop - 3;
+      const plateBot = cutBot + 3;
+      const [tl, tr] = cutInset(plateTop);
+      const [bl, br] = cutInset(plateBot);
+      const pTL: Point = [tl + (tr - tl) * r0, plateTop];
+      const pTR: Point = [tl + (tr - tl) * r1, plateTop];
+      const pBR: Point = [bl + (br - bl) * r1, plateBot];
+      const pBL: Point = [bl + (br - bl) * r0, plateBot];
+
+      // 복공판 지면 그림자 & 두꺼운 강판 옆면 베벨
+      poly(
         ctx,
         [
-          [l + 7, y],
-          [l + (r - l) * 0.52, y + 3],
-          [r - 5, y],
+          [pTL[0] + 2, pTL[1] + 2.5],
+          [pTR[0] + 2.5, pTR[1] + 2.5],
+          [pBR[0] + 2.5, pBR[1] + 2.5],
+          [pBL[0] + 2, pBL[1] + 2.5],
         ],
-        '#a2ccce88',
-        2,
+        '#1a222170',
       );
+      poly(
+        ctx,
+        [
+          [pTL[0] - 0.8, pTL[1] - 0.5],
+          [pTR[0] + 0.8, pTR[1] - 0.5],
+          [pBR[0] + 0.8, pBR[1] + 1.5],
+          [pBL[0] - 0.8, pBL[1] + 1.5],
+        ],
+        '#2f393c',
+      );
+      // 복공판 상판 스틸 면
+      poly(ctx, [pTL, pTR, pBR, pBL], '#627176');
+      poly(
+        ctx,
+        [
+          [pTL[0] + 1.5, pTL[1] + 1.5],
+          [pTR[0] - 1.5, pTR[1] + 1.5],
+          [(pTR[0] + pBR[0]) / 2 - 1.5, (plateTop + plateBot) / 2],
+          [(pTL[0] + pBL[0]) / 2 + 1.5, (plateTop + plateBot) / 2],
+        ],
+        '#6e7e84',
+      );
+      // 미끄럼 방지 체크무늬 사선 리브 & 네 모서리 인양 볼트 홀
+      for (const frac of [0.24, 0.5, 0.76]) {
+        const sy = plateTop + (plateBot - plateTop) * frac;
+        const sxL = pTL[0] + (pBL[0] - pTL[0]) * frac + 4;
+        const sxR = pTR[0] + (pBR[0] - pTR[0]) * frac - 4;
+        line(
+          ctx,
+          [
+            [sxL, sy - 2],
+            [sxR, sy + 2],
+          ],
+          '#8b9ca25c',
+          1.3,
+        );
+      }
+      for (const [cornerX, cornerY] of [
+        [pTL[0] + 4.5, pTL[1] + 4.5],
+        [pTR[0] - 4.5, pTR[1] + 4.5],
+        [pBR[0] - 4.5, pBR[1] - 4.5],
+        [pBL[0] + 4.5, pBL[1] - 4.5],
+      ]) {
+        dot(ctx, cornerX, cornerY, 1.7, '#293235');
+        dot(ctx, cornerX - 0.4, cornerY - 0.4, 0.8, '#a6b7bd');
+      }
     }
 
     // 도심형 2.5D 볼록 과속방지턱 (도로 곡률에 맞춰 좌우 연석 안쪽으로 정확히 클리핑된 노란·검정 사선 허프)
@@ -2736,17 +3661,23 @@ function drawRacer(
   leading: boolean,
 ): void {
   const sinceImpact = time - racer.impact;
+  const inBoostStream = racer.inGorge && gorgeStreamDepth(x, y) > 0.08;
   const splashing =
     fordDepth(x, y) > 0.13 ||
+    inBoostStream ||
     (racer.split?.id === 'worksite' &&
       racer.side === racer.split.shortcut &&
       y >= racer.split.ditchFrom &&
       y <= racer.split.ditchTo &&
       racer.lift < 15);
   if (racer.time === null && (splashing || Math.abs(racer.vy) > 310 || sinceImpact < 0.22)) {
-    const dust = splashing ? '#ceeef2be' : ['#f9ffffa6', '#eee8d1a6', '#dae4dba6'][zoneAt(y)];
+    const dust = inBoostStream
+      ? '#e6fcffd8'
+      : splashing
+        ? '#ceeef2be'
+        : ['#f9ffffa6', '#eee8d1a6', '#dae4dba6'][zoneAt(y)];
     const burst = splashing || sinceImpact < 0.22;
-    for (let i = 0; i < (burst ? 7 : 4); i++) {
+    for (let i = 0; i < (inBoostStream ? 9 : burst ? 7 : 4); i++) {
       const seed = i * 47 + Math.floor(time * 13) + racer.id * 17;
       const trail = 0.026 + salt(seed) * 0.036;
       const scatter = (salt(seed + 4) - 0.5) * (burst ? 45 : 23);
@@ -2759,8 +3690,23 @@ function drawRacer(
       );
     }
   }
-  if (racer.lift)
-    ellipse(ctx, x + racer.lift * 0.16, y + 8, 16 + racer.lift * 0.05, 8.5, '#203d3f55');
+  if (racer.lift) {
+    const overGorgeChasm =
+      !racer.inGorge &&
+      x >= SNOW_GORGE.leftX - 8 &&
+      x <= SNOW_GORGE.rightX + 24 &&
+      y > gorgeRampY(clamp(x, SNOW_GORGE.leftX, SNOW_GORGE.rightX)) &&
+      y < gorgeCliffY(clamp(x, SNOW_GORGE.leftX, SNOW_GORGE.apexX));
+    const chasmDrop = overGorgeChasm ? 13 : 0;
+    ellipse(
+      ctx,
+      x + racer.lift * 0.16,
+      y + 8 + chasmDrop,
+      16 + racer.lift * 0.05,
+      8.5,
+      overGorgeChasm ? '#182f323d' : '#203d3f55',
+    );
+  }
   const drawY = y - racer.lift * 0.78;
   const impactWobble =
     sinceImpact >= 0 && sinceImpact < 0.24
@@ -2820,7 +3766,7 @@ function drawRoadsideWarningSign(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  kind: 'gorani' | 'kickrani' | 'duck',
+  kind: 'gorani' | 'kickrani' | 'duck' | 'jump',
 ): void {
   // 표지판 기둥 및 지면 그림자
   ellipse(ctx, x + 2, y + 3, 7, 3.2, '#1d38345c');
@@ -2888,6 +3834,36 @@ function drawRoadsideWarningSign(
     ellipse(ctx, x + 1.2, cy + 1.4, 2.8, 1.9, '#232b27');
     dot(ctx, x + 3.2, cy - 1.5, 1.6, '#232b27');
     dot(ctx, x - 3.4, cy + 2.2, 1.3, '#232b27');
+  } else if (kind === 'jump') {
+    // 스키 점프대 도약 경사로 + 상승 화살표 픽토그램
+    poly(
+      ctx,
+      [
+        [x - 4.8, cy + 3.6],
+        [x + 1.6, cy + 3.6],
+        [x + 1.6, cy + 0.2],
+      ],
+      '#232b27',
+    );
+    line(
+      ctx,
+      [
+        [x - 3.6, cy + 1.2],
+        [x + 3.6, cy - 3.6],
+      ],
+      '#232b27',
+      1.8,
+    );
+    line(
+      ctx,
+      [
+        [x + 1.1, cy - 3.8],
+        [x + 3.8, cy - 3.8],
+        [x + 3.5, cy - 1.1],
+      ],
+      '#232b27',
+      1.6,
+    );
   } else {
     line(
       ctx,
@@ -3074,14 +4050,16 @@ function drawRacerLabel(ctx: CanvasRenderingContext2D, racer: Racer, x: number, 
 }
 
 const ROADSIDE_SIGNS = [
-  [1545, 0, 'gorani'],
-  [2135, 0, 'gorani'],
-  [3745, 1, 'gorani'],
-  [4715, 0, 'kickrani'],
-  [5485, 1, 'kickrani'],
-  [6355, 0, 'kickrani'],
-  [6975, 0, 'duck'],
-  [6975, 1, 'duck'],
+  [1525, 0, 'gorani'],
+  [1718, 0, 'jump'],
+  [1718, 1, 'jump'],
+  [2640, 0, 'gorani'],
+  [4505, 1, 'gorani'],
+  [5035, 0, 'kickrani'],
+  [5565, 1, 'kickrani'],
+  [7115, 0, 'kickrani'],
+  [7735, 0, 'duck'],
+  [7735, 1, 'duck'],
 ] as const;
 
 const isStaticCourseObstacle = (item: Obstacle): boolean =>
@@ -3148,6 +4126,7 @@ function getOrBakeTrackChunk(chunkIndex: number, chunkScale: number): HTMLCanvas
   paintLandscape(chunkCtx, bakeLow, bakeHigh);
   paintSlope(chunkCtx, bakeLow, bakeHigh);
   drawIceRun(chunkCtx, bakeLow, bakeHigh);
+  drawSnowGorge(chunkCtx, bakeLow, bakeHigh);
   drawSplits(chunkCtx, bakeLow, bakeHigh);
 
   if (bakeHigh >= FUNNEL_START && bakeLow <= FINISH + 245) {
@@ -3197,6 +4176,7 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
   }
 
   drawForestFord(ctx, low, high, race.time, race.phase);
+  drawGorgeStreamFlow(ctx, low, high, race.time, race.phase);
   if (low < 360) {
     drawStart(
       ctx,
@@ -3256,7 +4236,18 @@ export function drawTrack(ctx: CanvasRenderingContext2D, view: ViewState, race: 
       }
     }
   }
-  dynamicItems.sort((a, b) => a.y - b.y);
+  dynamicItems.sort((a, b) => {
+    if (
+      a.kind === 'racer' &&
+      b.kind === 'racer' &&
+      a.racer.inGorge !== b.racer.inGorge &&
+      Math.min(a.y, b.y) < SNOW_GORGE.apexY + 24 &&
+      Math.max(a.y, b.y) > SNOW_GORGE.rampBaseY - 12
+    ) {
+      return a.racer.inGorge ? -1 : 1;
+    }
+    return a.y - b.y;
+  });
 
   for (const entry of dynamicItems) {
     if (!trainDrawn && entry.y >= TRAM_CROSSING.railY) {
@@ -3299,6 +4290,28 @@ const mapFunnel = courseSide(FUNNEL_START, FINISH, 0, 0, 16).concat(
 );
 const [mapFordLeft, mapFordRight] = spanPoints(FOREST_FORD.from, FOREST_FORD.to, riverSpan, 12);
 const mapFord = mapFordLeft.concat(mapFordRight.reverse());
+
+const [mapGorgeDivLeft, mapGorgeDivRight] = spanPoints(
+  SNOW_GORGE.apexY,
+  SNOW_GORGE.mergeY,
+  y => [mainTrackEdges(y)[1], gorgeDetourEdges(y)[0]],
+  16,
+);
+const mapGorgeDivider = mapGorgeDivLeft.concat(mapGorgeDivRight.reverse());
+const mapGorgeChasm: Point[] = [
+  [SNOW_GORGE.leftX, SNOW_GORGE.rampBaseY],
+  [SNOW_GORGE.rightX, gorgeRampY(SNOW_GORGE.rightX)],
+  [SNOW_GORGE.apexX, SNOW_GORGE.apexY],
+  [SNOW_GORGE.leftX, SNOW_GORGE.cliffBaseY],
+];
+const mapGorgeStream: Point[] = (() => {
+  const pts: Point[] = [];
+  for (let x = SNOW_GORGE.leftX; x <= GORGE_STREAM_EXIT_X; x += 24) {
+    pts.push([x, gorgeStreamCenterY(x)]);
+  }
+  pts.push([GORGE_STREAM_EXIT_X, gorgeStreamCenterY(GORGE_STREAM_EXIT_X)]);
+  return pts;
+})();
 
 const mapSplits = SPLITS.map(split => {
   const [first, second] = spanPoints(split.from, split.to, y => splitEdges(split, y), 20);
@@ -3355,6 +4368,31 @@ function getOrBakeMinimapStatic(size: CanvasSize): HTMLCanvasElement | null {
     mctx,
     mapFord.map(([x, y]) => [mapX(x), mapY(y)]),
     '#83b7c4',
+  );
+  poly(
+    mctx,
+    mapGorgeChasm.map(([x, y]) => [mapX(x), mapY(y)]),
+    '#2c555c',
+  );
+  line(
+    mctx,
+    mapGorgeStream.map(([x, y]) => [mapX(x), mapY(y)]),
+    '#83b7c4',
+    1.6,
+  );
+  poly(
+    mctx,
+    mapGorgeDivider.map(([x, y]) => [mapX(x), mapY(y)]),
+    '#233b36',
+  );
+  line(
+    mctx,
+    [
+      [mapX(SNOW_GORGE.leftX + 8), mapY(SNOW_GORGE.rampBaseY)],
+      [mapX(SNOW_GORGE.rightX - 8), mapY(gorgeRampY(SNOW_GORGE.rightX))],
+    ],
+    '#f3d083',
+    1.5,
   );
   for (const splitPoly of mapSplits) {
     poly(

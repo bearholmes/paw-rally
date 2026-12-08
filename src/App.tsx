@@ -184,11 +184,15 @@ export function App() {
   }, [engine]);
 
   const handleInspectMinimap = useCallback(
-    (localY: number) => {
-      engine.inspectAtMinimapY(localY);
+    (localY: number, holding = false) => {
+      engine.inspectAtMinimapY(localY, holding);
     },
     [engine],
   );
+
+  const handleReleaseMinimap = useCallback(() => {
+    engine.releaseMinimapInspect();
+  }, [engine]);
 
   const handleChangeZoom = useCallback(
     (nextZoom: number) => {
@@ -237,6 +241,7 @@ export function App() {
           onWatchFinish={handleWatchFinish}
           onCopyResults={handleCopyResults}
           onInspectMinimap={handleInspectMinimap}
+          onReleaseMinimap={handleReleaseMinimap}
           onChangeZoom={handleChangeZoom}
           onToggleSound={handleToggleSound}
         />

@@ -24,9 +24,9 @@ const STATUS_LABELS: Record<RaceStatus, string> = {
 };
 
 const ZONE_SEGMENTS = [
-  { label: '설산', start: 0, end: 22 },
-  { label: '숲길', start: 22, end: 55 },
-  { label: '도심', start: 55, end: 100 },
+  { label: '설산', start: 0, end: 20 },
+  { label: '숲길', start: 20, end: 60 },
+  { label: '도심', start: 60, end: 100 },
 ] as const;
 
 interface RaceStageProps {
@@ -42,7 +42,8 @@ interface RaceStageProps {
   onReplay: () => void;
   onWatchFinish: () => void;
   onCopyResults: () => void;
-  onInspectMinimap: (localY: number) => void;
+  onInspectMinimap: (localY: number, holding?: boolean) => void;
+  onReleaseMinimap: () => void;
   onChangeZoom: (zoom: number) => void;
   onToggleSound: () => void;
 }
@@ -61,6 +62,7 @@ export function RaceStage({
   onWatchFinish,
   onCopyResults,
   onInspectMinimap,
+  onReleaseMinimap,
   onChangeZoom,
   onToggleSound,
 }: RaceStageProps) {
@@ -78,37 +80,57 @@ export function RaceStage({
   } = snapshot;
   const pauseLabel = status === 'paused' ? '계속 진행' : '일시 정지';
   const canPause = status === 'running' || status === 'paused';
-  const canInspectMap = status !== 'running';
   const podiumVisible = showPodium && champion !== null;
   const runnersUp = rankings.slice(1);
 
   const replayButtonRef = useRef<HTMLButtonElement | null>(null);
   const draggingMapRef = useRef(false);
 
-  const inspectFromPointer = (event: PointerEvent<HTMLCanvasElement>) => {
+  const inspectFromPointer = (event: PointerEvent<HTMLCanvasElement>, holding: boolean) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    onInspectMinimap(event.clientY - rect.top);
+    onInspectMinimap(event.clientY - rect.top, holding);
+  };
+
+  const endMinimapDrag = (element?: HTMLCanvasElement, pointerId?: number) => {
+    if (!draggingMapRef.current) return;
+    draggingMapRef.current = false;
+    if (element && pointerId !== undefined && element.hasPointerCapture(pointerId)) {
+      element.releasePointerCapture(pointerId);
+    }
+    onReleaseMinimap();
   };
 
   const handleMinimapPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!canInspectMap) return;
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
     draggingMapRef.current = true;
     event.currentTarget.setPointerCapture(event.pointerId);
-    inspectFromPointer(event);
+    inspectFromPointer(event, true);
   };
 
   const handleMinimapPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!canInspectMap || !draggingMapRef.current) return;
-    inspectFromPointer(event);
+    if (!draggingMapRef.current) return;
+    inspectFromPointer(event, true);
   };
 
   const handleMinimapPointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!draggingMapRef.current) return;
-    draggingMapRef.current = false;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
+    endMinimapDrag(event.currentTarget, event.pointerId);
   };
+
+  const handleMinimapLostCapture = () => {
+    endMinimapDrag();
+  };
+
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      if (!draggingMapRef.current) return;
+      draggingMapRef.current = false;
+      onReleaseMinimap();
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [onReleaseMinimap]);
 
   useEffect(() => {
     if (!podiumVisible) return;
@@ -217,19 +239,20 @@ export function RaceStage({
           id="track"
           aria-label="개모차가 설산과 숲길 급류, 도심 트램 건널목과 회전교차로를 지나 결승선으로 달리는 레이스"
         />
-        <aside className={`minimap${canInspectMap ? ' interactive' : ''}`} aria-label="코스 미니맵">
+        <aside className="minimap interactive" aria-label="코스 미니맵">
           <canvas
             ref={minimapCanvasRef}
             id="minimap"
             aria-label={
-              canInspectMap
-                ? '클릭하거나 드래그해 해당 위치로 이동'
-                : '전체 코스, 참가자 위치, 현재 카메라 범위'
+              status === 'running'
+                ? '누르거나 드래그하는 동안 해당 구간을 비추고 떼면 선두로 복귀'
+                : '클릭하거나 드래그해 해당 위치로 이동'
             }
             onPointerDown={handleMinimapPointerDown}
             onPointerMove={handleMinimapPointerMove}
             onPointerUp={handleMinimapPointerUp}
             onPointerCancel={handleMinimapPointerUp}
+            onLostPointerCapture={handleMinimapLostCapture}
           />
         </aside>
 
