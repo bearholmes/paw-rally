@@ -97,7 +97,11 @@ const FLAG_COLORS: Record<FlagColor, string> = {
   blue: '#3c75a1',
 };
 
-function poly(ctx: CanvasRenderingContext2D, points: Point[], color: string): void {
+function poly(
+  ctx: CanvasRenderingContext2D,
+  points: Point[],
+  color: string | CanvasGradient,
+): void {
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(points[0][0], points[0][1]);
@@ -622,7 +626,7 @@ function paintLandscape(ctx: CanvasRenderingContext2D, low: number, high: number
   }
 }
 
-function courseSide(low: number, high: number, side: 0 | 1, offset = 0, step = 14): Point[] {
+function courseSide(low: number, high: number, side: 0 | 1, offset = 0, step = 8): Point[] {
   const points: Point[] = [];
   for (let y = low; y < high; y += step) points.push([trackEdges(y)[side] + offset, y]);
   points.push([trackEdges(high)[side] + offset, high]);
@@ -777,6 +781,12 @@ function paintSlope(ctx: CanvasRenderingContext2D, low: number, high: number): v
       y + 31 < Math.min(end, FUNNEL_START);
       y += 74
     ) {
+      if (
+        y + 31 > ROUNDABOUT.y - ROUNDABOUT.outerRadius - 24 &&
+        y < ROUNDABOUT.y + ROUNDABOUT.outerRadius + 24
+      ) {
+        continue;
+      }
       line(
         ctx,
         [
@@ -916,7 +926,7 @@ function fillSpan(
   start: number,
   end: number,
   sample: (y: number) => [number, number],
-  fill: string,
+  fill: string | CanvasGradient,
 ): void {
   const [left, right] = spanPoints(start, end, sample);
   poly(ctx, left.concat(right.reverse()), fill);
@@ -3366,12 +3376,22 @@ function drawRoundabout(
   const { x, y, outerRadius, islandRadius, length, radius } = junction;
   const top = y - outerRadius - 15;
   const bottom = y + outerRadius + 15;
-  fillSpan(ctx, top, bottom, trackEdges, '#a5b2af');
-  const edges = spanPoints(top, bottom, trackEdges);
-  for (const edge of edges) {
-    line(ctx, edge, '#6f827d', 8);
-    line(ctx, edge, '#d0d4c9', 4);
-  }
+  const fade = 30 / (bottom - top);
+  const surface = ctx.createLinearGradient(0, top, 0, bottom);
+  surface.addColorStop(0, 'rgba(165, 178, 175, 0)');
+  surface.addColorStop(fade, '#a5b2af');
+  surface.addColorStop(1 - fade, '#a5b2af');
+  surface.addColorStop(1, 'rgba(165, 178, 175, 0)');
+  fillSpan(
+    ctx,
+    top,
+    bottom,
+    sampleY => {
+      const [l, r] = trackEdges(sampleY);
+      return [l + 2.5, r - 2.5];
+    },
+    surface,
+  );
   for (const crossingY of [y - 164, y + 163]) {
     const [left, right] = trackEdges(crossingY);
     for (let stripe = left + 15; stripe + 13 < right - 8; stripe += 22) {
